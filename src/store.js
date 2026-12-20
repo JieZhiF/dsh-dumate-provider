@@ -155,8 +155,11 @@ export class Store {
       }
     }
     if (raw.models !== null && typeof raw.models === 'object') {
-      for (const id of MODEL_IDS) {
-        if (raw.models[id] === false) state.models[id] = false
+      // Every id is kept, not only the frozen ones: the live catalog changes
+      // over time, and a switch the user flipped for a model the frozen list
+      // never knew about must survive a restart.
+      for (const [id, value] of Object.entries(raw.models)) {
+        if (value === false) state.models[id] = false
       }
     }
     if (Array.isArray(raw.apiAccounts)) {
@@ -182,9 +185,22 @@ export class Store {
     return this.state.settings
   }
 
-  /** Enabled models in catalog order (default: every model). */
-  enabledModels() {
-    return MODEL_IDS.filter(id => this.state.models[id] !== false)
+  /**
+   * Enabled models in catalog order (default: every model).
+   *
+   * The catalog is passed in rather than read from the frozen list: the live
+   * catalog is the only one that knows which models exist today, and a model
+   * the user never switched off is enabled. A model that disappears upstream
+   * simply leaves the list; one that appears joins it.
+   *
+   * @param {Array<{id:string}>} [catalog] - the live catalog rows.
+   * @returns {Array<string>} the enabled model ids.
+   */
+  enabledModels(catalog) {
+    const ids = Array.isArray(catalog) && catalog.length > 0
+      ? catalog.map(entry => entry.id)
+      : MODEL_IDS
+    return ids.filter(id => this.state.models[id] !== false)
   }
 
   /** Whether one model is advertised right now. */

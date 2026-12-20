@@ -12,7 +12,7 @@
  */
 import { StringDecoder } from 'node:string_decoder'
 
-import { supportsReasoning } from './constants.js'
+import { supportsReasoning } from './catalog.js'
 
 /** Placeholder sent when a non-vision model receives an image block. */
 export const IMAGE_PLACEHOLDER = '[图片已省略：当前模型不支持视觉输入 / image omitted: this model is text-only]'
@@ -146,6 +146,38 @@ function textOf(blocks) {
 }
 
 /**
+ * Build the wire parts for every image block of one message.
+ *
+ * Shared by the `user` branch and the `tool` branch so a picture reaches the
+ * model the same way whichever message carried it. A resolved attachment
+ * becomes a handle line plus an inline `image_url`; an unreadable or
+ * over-budget one degrades to a placeholder.
+ *
+ * @param {Array<object>} blocks - the message's content blocks.
+ * @param {boolean} vision - whether the target model accepts images.
+ * @param {Map<string,object>|undefined} versions - pre-read request images.
+ * @returns {Array<object>} wire parts, empty when the message carries no image.
+ */
+function imagePartsOf(blocks, vision, versions) {
+  const parts = []
+  for (const block of blocks) {
+    if (block?.type !== 'image') continue
+    const id = block.attachment?.attachmentId
+    const version = vision === true && id !== undefined ? versions?.get(id) : undefined
+    if (version !== undefined) {
+      parts.push({ type: 'text', text: imageHandleText(block.attachment, version) })
+      parts.push({
+        type: 'image_url',
+        image_url: { url: `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}` },
+      })
+    } else {
+      parts.push({ type: 'text', text: imagePlaceholderText(block.attachment, vision === true) })
+    }
+  }
+  return parts
+}
+
+/**
  * Project harness messages onto Chat Completions messages.
  *
  * @param {Array<object>} messages - `GenerateOptions.messages`.
@@ -175,22 +207,11 @@ export function toWireMessages(messages, options = {}) {
         for (const block of blocks) {
           if (block?.type === 'text' && typeof block.text === 'string') {
             if (block.text !== '') parts.push({ type: 'text', text: block.text })
-          } else if (block?.type === 'image') {
-            const id = block.attachment?.attachmentId
-            const version = options.vision === true && id !== undefined ? versions?.get(id) : undefined
-            if (version !== undefined) {
-              parts.push({ type: 'text', text: imageHandleText(block.attachment, version) })
-              parts.push({
-                type: 'image_url',
-                image_url: { url: `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}` },
-              })
-            } else {
-              parts.push({ type: 'text', text: imagePlaceholderText(block.attachment, options.vision === true) })
-            }
           } else if (block?.type === 'file') {
             parts.push({ type: 'text', text: filePlaceholder(block) })
           }
         }
+        parts.push(...imagePartsOf(blocks, options.vision === true, versions))
         if (parts.length === 0) break
         const content = parts.every(part => part.type === 'text')
           ? parts.map(part => part.text).join('')
@@ -222,6 +243,16 @@ export function toWireMessages(messages, options = {}) {
         const callId = message.toolCallId ?? message.source?.callId ?? ''
         if (callId === '') break
         wire.push({ role: 'tool', tool_call_id: String(callId), content })
+        // Chat Completions only lets a `user` message carry `image_url` parts,
+        // so a picture produced by a tool cannot ride along on the `tool`
+        // message. It is re-sent right after it as a `user` message: the
+        // order is preserved, the tool result keeps its text, and a vision
+        // model finally receives the bytes. Without this the image was
+        // silently dropped and every vision model looked blind.
+        if (options.vision === true) {
+          const imageParts = imagePartsOf(blocks, true, versions)
+          if (imageParts.length > 0) wire.push({ role: 'user', content: imageParts })
+        }
         break
       }
       default:
@@ -251,21 +282,31 @@ export function buildBody(options, catalogEntry) {
     stream_options: { include_usage: true },
   }
   if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) body.temperature = options.temperature
-  // The picker's effort id maps onto the gateway's vocabulary. `off` must be
-  // an explicit disable — omitting reasoning_effort still thinks (verified
-  // against the live gateway); `low` is normalized to `high` because the
-  // Baidu channel runs them at the same strength. Only models whose upstream
-  // actually honors the field reach this branch; the caller passes
-  // `supportsReasoning(entry.id)` as the gate.
-  if (options.reasoningEffort !== undefined && options.reasoningEffort !== null && supportsReasoning(catalogEntry?.id)) {
+  // The picker's effort id maps onto the gateway's vocabulary.
+  //
+  // Measured 2026-12-13: the gateway's effort vocabulary is `low` / `medium` /
+  // `high`, and every model that accepts an effort publishes its own list
+  // (`thinking.levels`). The previous plugin offered `off` and `max`, which
+  // the gateway does not know — it ignored them, and it also rewrote `low`
+  // to `high`, so the picker could not actually choose a lower effort. The
+  // effort is now sent verbatim, and only when the model lists it.
+  //
+  // `off` is the plugin's own entry: omitting `reasoning_effort` still makes
+  // the model think, so turning thinking off needs the explicit
+  // `thinking: {type: 'disabled'}` the gateway documents. Nothing else is
+  // sent: an extra field the upstream does not know is at best ignored and at
+  // worst a 400.
+  if (options.reasoningEffort !== undefined && options.reasoningEffort !== null && supportsReasoning(catalogEntry)) {
     const effort = String(options.reasoningEffort).toLowerCase()
-    if (effort === 'off' || effort === 'none') {
+    const levels = Array.isArray(catalogEntry?.levels) ? catalogEntry.levels : []
+    // A model that names no levels still accepts the standard three; one that
+    // names them only accepts exactly those.
+    const accepted = levels.length > 0 ? levels : ['low', 'medium', 'high']
+    if (effort === 'off') {
       body.thinking = { type: 'disabled' }
-      body.enable_thinking = false
-    } else if (effort === 'low' || effort === 'high' || effort === 'max') {
-      body.reasoning_effort = effort === 'low' ? 'high' : effort
+    } else if (accepted.includes(effort)) {
+      body.reasoning_effort = effort
       body.thinking = { type: 'enabled' }
-      body.enable_thinking = true
     }
   }
   // The catalog's `maxOutput` is a ceiling, not a request default: sending it
@@ -470,4 +511,3 @@ export class BlockWriter {
     return out
   }
 }
-

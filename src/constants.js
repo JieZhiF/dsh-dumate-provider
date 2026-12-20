@@ -2,9 +2,9 @@
  * DuMate (百度搭子) fixed facts: endpoints, wire headers and the model catalog.
  *
  * Endpoints and the catalog were verified against the live service on
- * 2026-11-17 (they match the desktop client's own manifest). Nothing here is
- * configurable: a wrong base URL cannot be fixed by the user, so it is not a
- * setting.
+ * 2026-11-17 and re-verified on 2026-12-13 (they match the desktop client's
+ * own manifest). Nothing here is configurable: a wrong base URL cannot be
+ * fixed by the user, so it is not a setting.
  *
  * @module src/constants
  */
@@ -33,6 +33,32 @@ export const USER_AGENT =
 
 /** Web console used for cookies, tokens, points and check-in. */
 export const WEB_BASE = 'https://www.dumate.cn'
+
+/**
+ * Host that actually serves the check-in CLAIM endpoint.
+ *
+ * Measured 2026-12-13: `POST /api/dumate/points/loginBonus` on
+ * `www.dumate.cn` answers `403 {"error":"forbidden"}` for every method and
+ * every header combination, while the same request on
+ * `console.bce.baidu.com` answers `200 {"success":true,"result":true}` with
+ * the very same cookie. The read-only endpoints (`loginBonusInfo`,
+ * `quota_overview`, `user/info`) still work on `www.dumate.cn`, so only the
+ * claim is routed here. The desktop client itself lives on the BCE console,
+ * which is why this host is the one that grants the full daily grant.
+ */
+export const CHECKIN_BASE = 'https://console.bce.baidu.com'
+
+/**
+ * Host that serves the points overview.
+ *
+ * Measured 2026-12-13: `GET /api/dumate/points/quota_overview` on
+ * `www.dumate.cn` answers `200` with an EMPTY body, while the same path on
+ * `console.bce.baidu.com` answers with the full payload (`totalPoints`,
+ * `subscription`, `isSubscribed`). The desktop client lives on the BCE
+ * console, so that is where the quota now answers — the same move the
+ * check-in claim needed.
+ */
+export const QUOTA_BASE = CHECKIN_BASE
 
 /**
  * Second entry point to the same token issuer. Measured on 2026-11-17: both
@@ -70,9 +96,14 @@ export const TOKEN_FALLBACK_MS = 50 * 60 * 1000
 export const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 
 /**
- * The 22 models the DuMate account can call, with the limits the client itself
- * declares. `toolCall` is true for every entry; it is kept explicit because a
- * future entry may not be.
+ * The model catalog as it was measured on 2026-11-17 — now only the FALLBACK.
+ *
+ * The live catalog is fetched from the gateway (see `src/catalog.js`): by
+ * 2026-12-13 the gateway served 58 models including the new `BG-*` family,
+ * and this frozen list had drifted on models, on capability flags and on the
+ * reasoning-effort vocabulary at once. The list stays as the answer for a
+ * host that cannot reach the gateway, so a temporary outage degrades to
+ * yesterday's catalog instead of an empty picker.
  *
  * `vision` drives the picker's modality badge and the image projection: a
  * model without vision receives a text placeholder instead of image bytes.
@@ -105,38 +136,6 @@ export const MODELS = [
 /** Model ids in catalog order, for the settings page's "all on/off". */
 export const MODEL_IDS = MODELS.map(entry => entry.id)
 
-/**
- * The reasoning-effort ladder the DuMate gateway actually honors.
- *
- * Verified 2026-11-13 against the live gateway (the same evidence the
- * dumate2api reference records in `src/dumate-reasoning.js`): only the five
- * models below run the `deepseek-v4.1-flash-low-latency` backend, and that
- * backend accepts exactly `none / low / high / max`. `low` behaves identically
- * to `high` on the Baidu channel, and turning thinking off requires an
- * explicit `thinking:{type:'disabled'}` + `enable_thinking:false`, not merely
- * omitting `reasoning_effort`. Every other model ignores the field, so we do
- * not advertise a menu the upstream would silently drop.
- */
-export const REASONING_EFFORTS = [
-  { id: 'off', name: 'Off', description: 'Answer directly without reasoning. For simple tasks.' },
-  { id: 'low', name: 'Low', description: 'Light reasoning. On the Baidu channel this runs at High strength.' },
-  { id: 'high', name: 'High', description: 'The default balance for most tasks.' },
-  { id: 'max', name: 'Max', description: 'Reserve the largest reasoning budget for the hardest tasks.' },
-]
-
-const REASONING_MODEL_IDS = new Set([
-  'deepseek-v41-flash',
-  'model-text',
-  'dm-auto-model/text.L0',
-  'dm-auto-model/mm.L0',
-  'dm-auto-model/mm.L2',
-])
-
-/** Whether one catalog id supports the selectable reasoning ladder. */
-export function supportsReasoning(id) {
-  return REASONING_MODEL_IDS.has(String(id ?? ''))
-}
-
 /** Look up one catalog row, or undefined for an unknown id. */
 export function modelInfo(id) {
   return MODELS.find(entry => entry.id === id)
@@ -151,12 +150,11 @@ export const DEFAULT_SETTINGS = {
   /**
    * Warn when the newest balance reading falls below this many points.
    *
-   * This plugin's check-in is the WEB one: `POST /api/dumate/points/loginBonus`
-   * grants 200 a day. The remaining 300 is a separate desktop-client grant
-   * ("前往 PC 端可再领取 300 积分") and is not reachable from the web cookie.
-   * Measured 2026-11-17.
+   * The claim goes through the BCE console host (see CHECKIN_BASE) and
+   * collects the full daily grant across both ends — 500 at the time of
+   * writing (200 web + 300 PC). Measured 2026-12-13.
    *
-   * 1000 is therefore five days of this plugin's check-in income, and one third
+   * 1000 is therefore about two days of this plugin's check-in income, and one third
    * of the 3,000-point seven-day trial grant a new account receives, so a trial
    * user is warned before the grant expires instead of after.
    */
@@ -172,8 +170,6 @@ export const DEFAULT_SETTINGS = {
    * every account stays eligible and each request retries immediately.
    */
   cooldownSeconds: 60,
-  /** Points this plugin's daily check-in grants (web end only; the PC end adds 300 separately). */
-  webCheckinPoints: 200,
   /** Notified balance floor, so one dip does not warn on every tick. */
   lastAlertAt: 0,
   /** When the user acknowledged the unofficial-integration notice; 0 = never. */

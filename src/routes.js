@@ -85,6 +85,7 @@ function sendJson(res, status, value) {
  * @param {import('./balance.js').BalanceService} deps.balance
  * @param {import('./checkin.js').CheckinService} deps.checkin
  * @param {import('./browser-login.js').BrowserLogin} deps.logins
+ * @param {import('./catalog-service.js').CatalogService} [deps.catalog] - the live model catalog.
  * @param {() => void} [deps.onCatalogChange] - announce a changed model catalog.
  * @param {(issue:object)=>number|undefined} deps.rejection - trust fence.
  * @param {string} deps.version
@@ -92,7 +93,7 @@ function sendJson(res, status, value) {
  * @returns {(req:import('node:http').IncomingMessage, res:import('node:http').ServerResponse)=>Promise<void>}
  */
 export function createHandlers(deps) {
-  const { store, tokens, pool, balance, checkin, logins, usage, rejection, version, logger } = deps
+  const { store, tokens, pool, balance, checkin, logins, usage, rejection, version, logger, catalog } = deps
   const catalogChanged = () => {
     try {
       deps.onCatalogChange?.()
@@ -103,6 +104,48 @@ export function createHandlers(deps) {
 
   /** One account by id, or undefined. */
   const accountOf = id => store.account(String(id ?? ''))
+
+  /**
+   * The model rows the page shows.
+   *
+   * The live catalog when one was fetched; otherwise the frozen list, so a
+   * gateway that cannot be reached still renders a usable model table.
+   *
+   * A page opened before the first fetch would otherwise show yesterday's
+   * models, so the fetch is attempted here while the catalog has not been
+   * fetched yet — the page then answers with today's list.
+   *
+   * @returns {Promise<Array<object>>} catalog rows.
+   */
+  const catalogRows = async () => {
+    // `fetched` rather than a length check: the seeded fallback is non-empty,
+    // so a length check would report it as the live catalog.
+    if (catalog !== undefined && catalog.fetched === true) return catalog.models
+    // Not fetched yet: try the gateway once before answering, so a page
+    // opened early shows today's models rather than yesterday's.
+    if (catalog !== undefined) {
+      const account = pool.pick({}) ?? store.accounts().find(entry => entry.cookie !== '')
+      if (account !== undefined) {
+        const token = await tokens.token(account.id, account.cookie)
+        if (token.ok) await catalog.list(token.token)
+      }
+      if (catalog.fetched === true) return catalog.models
+    }
+    return MODEL_IDS.map(id => {
+      const info = modelInfo(id)
+      return {
+        id,
+        name: info?.name ?? id,
+        context: info?.context ?? 0,
+        maxOutput: info?.maxOutput ?? 0,
+        vision: info?.vision === true,
+        video: false,
+        thinking: 'never',
+        levels: [],
+        defaultEffort: '',
+      }
+    })
+  }
 
   /** Refresh one account's cached balance + check-in state without blocking the reply. */
   const warm = account => {
@@ -124,17 +167,21 @@ export function createHandlers(deps) {
         // Per-account spend, names resolved from the account store.
         accountUsage: usage?.accountView?.(id => store.account(id)?.name ?? id) ?? [],
         beijingDate: beijingDate(),
-        models: MODEL_IDS.map(id => {
-          const info = modelInfo(id)
-          return {
-            id,
-            label: info?.name ?? id,
-            enabled: store.modelEnabled(id),
-            context: info?.context ?? 0,
-            maxOutput: info?.maxOutput ?? 0,
-            vision: info?.vision === true,
-          }
-        }),
+        // The live catalog, so a model the upstream added today appears
+        // without a plugin release. The frozen list stays the fallback for a
+        // gateway that cannot be reached.
+        models: (await catalogRows()).map(info => ({
+          id: info.id,
+          label: info.name ?? info.id,
+          enabled: store.modelEnabled(info.id),
+          context: info.context ?? 0,
+          maxOutput: info.maxOutput ?? 0,
+          vision: info.vision === true,
+          video: info.video === true,
+          thinking: info.thinking ?? 'never',
+          levels: Array.isArray(info.levels) ? info.levels : [],
+          defaultEffort: info.defaultEffort ?? '',
+        })),
         runtime: { node: process.version, platform: process.platform },
       })
       void req
@@ -380,15 +427,18 @@ export function createHandlers(deps) {
     async POST_models(body, _req, res) {
       const enabled = body.enabled === true
       const all = body.all === true || body.id === undefined
+      // The live catalog is the list of models that exist; a switch for a
+      // model the frozen list never knew about must still be recorded.
+      const ids = (await catalogRows()).map(entry => entry.id)
       await store.update(state => {
         if (all) {
-          for (const id of MODEL_IDS) state.models[id] = enabled
-        } else if (MODEL_IDS.includes(String(body.id))) {
+          for (const id of ids) state.models[id] = enabled
+        } else if (ids.includes(String(body.id))) {
           state.models[String(body.id)] = enabled
         }
       })
       catalogChanged()
-      sendJson(res, 200, { ok: true, enabledCount: store.enabledModels().length })
+      sendJson(res, 200, { ok: true, enabledCount: store.enabledModels(ids).length })
     },
 
     /** POST /login/start — open the sign-in browser and wait for its cookie jar. */
@@ -603,10 +653,11 @@ export function createApi(deps) {
   const { rejection, logger } = deps
 
   return async function api(req, res) {
-    const rejected = rejection(req)
-    if (rejected !== undefined) {
+    const decision = rejection(req)
+    if (decision !== undefined) {
+      const rejected = decision.status
       const error = rejected === 403 ? 'forbidden' : rejected === 401 ? 'unauthorized' : 'admission unavailable'
-      sendJson(res, rejected, { ok: false, error })
+      sendJson(res, rejected, { ok: false, error, reason: decision.reason ?? '', source: decision.source ?? '', detail: decision.error ?? '' })
       return
     }
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')

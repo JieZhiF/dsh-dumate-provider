@@ -30,6 +30,7 @@ import { registerNative } from './src/native.js'
 import { createApi, createHandlers } from './src/routes.js'
 import { Store, isPlaceholderName } from './src/store.js'
 import { UsageTracker } from './src/usage.js'
+import { CatalogService } from './src/catalog-service.js'
 
 /** How often the scheduler looks at the clock. */
 const TICK_MS = 60_000
@@ -64,6 +65,9 @@ export async function apply(ctx) {
   const tokens = new TokenPool({ logger })
   const pool = new AccountPool({ store, logger })
   const balance = new BalanceService({ store, logger })
+  // The live model catalog: fetched from the gateway, cached, and shared by
+  // the adapter (which lists models) and the settings API (which shows them).
+  const catalog = new CatalogService({ logger })
   const checkin = new CheckinService({
     store,
     logger,
@@ -72,7 +76,7 @@ export async function apply(ctx) {
   const logins = new BrowserLogin({ store, tokens, logger })
   const usage = new UsageTracker({ store, logger })
   const attachments = () => ctx.get('attachments')
-  const adapter = new DumateAdapter({ store, tokens, pool, usage, attachments, logger })
+  const adapter = new DumateAdapter({ store, tokens, pool, usage, attachments, catalog, logger })
   const apiAdapter = new ApiAdapter({ store, attachments, logger })
 
   /**
@@ -99,7 +103,7 @@ export async function apply(ctx) {
     }
   }
 
-  // The provider route: this is what puts 22 models under 百度搭子 in the picker.
+  // The provider route: this is what puts the models under 百度搭子 in the picker.
   // `ctx.inject` rather than a top-level `inject`: the native half must be able
   // to mount on a Host whose LLM registry is not ready yet.
   ctx.inject(['llm'], scoped => {
@@ -135,10 +139,10 @@ export async function apply(ctx) {
   // the service exists.
   const rejection = createRejection(
     () => ctx.get('connection'),
-    event => logger.info?.(`dumate-provider: settings request rejected (${event.source}:${event.reason}, ${event.status})`),
+    event => logger.info?.(`dumate-provider: settings request rejected (${event.source}:${event.reason}, ${event.status}${event.error === undefined ? '' : `: ${event.error}`})`),
   )
   const deps = {
-    store, tokens, pool, balance, checkin, logins, usage, rejection, version: VERSION, logger,
+    store, tokens, pool, balance, checkin, logins, usage, catalog, rejection, version: VERSION, logger,
     // Announce a changed catalog so the picker reloads. The event exists from
     // 0.2.2 on; emitting it on an older host reaches no listener, which is the
     // same result as not emitting at all.
@@ -158,11 +162,47 @@ export async function apply(ctx) {
   const api = createApi({ ...deps, handlers: undefined })
   ctx.inject(['webServer'], scoped => {
     scoped.effect(
-      () => scoped.webServer.register({ kind: 'prefix', path: `/api/${NS}`, handler: api }),
+      () => scoped.webServer.register({
+        kind: 'prefix',
+        path: `/api/${NS}`,
+        handler: api,
+        // The Host's default is `required`, which refuses a same-origin
+        // browser request before the handler runs. This route carries the
+        // plugin's own fence — loopback host, same-origin headers and the
+        // Host's own `connection.admit` — which is the admission this
+        // surface actually needs, so the carrier must let the request in.
+        auth: 'anonymous',
+      }),
       `${PLUGIN_NAME}: settings API`,
     )
     logger.info?.(`${PLUGIN_NAME}: settings API mounted at /api/${NS}`)
   })
+
+  // ── the live model catalog ────────────────────────────────────────────────
+  // The gateway is the only authority on which models exist today, so the
+  // catalog is fetched once the plugin mounts and refreshed on a slow tick.
+  // The fetch never blocks the mount: a gateway that is down leaves the
+  // fallback catalog in place.
+  const refreshCatalog = async (force = false) => {
+    const account = pool.ready()[0] ?? store.accounts()[0]
+    if (account === undefined) return
+    const token = await tokens.token(account.id, account.cookie)
+    if (!token.ok) return
+    const before = catalog.models.length
+    const rows = await catalog.list(token.token, { force })
+    if (rows.length !== before) deps.onCatalogChange()
+  }
+
+  ctx.inject(['timer'], scoped => scoped.effect(() => {
+    // The first fetch waits for the mount to finish; the tick keeps the
+    // catalog fresh without asking the gateway on every picker render.
+    const first = scoped.timeout(() => { void refreshCatalog(true) }, 5_000)
+    const every = scoped.interval(() => { void refreshCatalog() }, 30 * 60 * 1000)
+    return () => {
+      first()
+      every()
+    }
+  }, `${PLUGIN_NAME}: catalog refresh`))
 
   // ── scheduler: daily check-in + periodic balance ──────────────────────────
   ctx.inject(['timer'], scoped => scoped.effect(() => {

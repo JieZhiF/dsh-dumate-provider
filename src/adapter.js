@@ -13,7 +13,7 @@
  *
  * @module src/adapter
  */
-import { CHAT_BASE, CHAT_PATH, MODELS, PROVIDER_NAME, REASONING_EFFORTS, USER_AGENT, modelInfo, supportsReasoning } from './constants.js'
+import { CHAT_BASE, CHAT_PATH, PROVIDER_NAME, USER_AGENT } from './constants.js'
 import { openStream } from './http.js'
 import { BlockWriter, IMAGE_BUDGET, REQUEST_IMAGE_MAX_BYTES, buildBody, finishReasonOf, mapUsage, prepareRequestImages, readSse } from './wire.js'
 
@@ -57,6 +57,7 @@ export class DumateAdapter {
    * @param {import('./pool.js').AccountPool} options.pool
    * @param {import('./usage.js').UsageTracker} [options.usage]
    * @param {() => ({readImageRequest?:Function, imageLimits?:object}|undefined)} [options.attachments]
+   * @param {import('./catalog-service.js').CatalogService} [options.catalog]
    * @param {{info?:Function, warn?:Function}} [options.logger]
    */
   constructor(options) {
@@ -65,6 +66,7 @@ export class DumateAdapter {
     this.pool = options.pool
     this.usage = options.usage
     this.attachments = options.attachments
+    this.catalog = options.catalog
     this.logger = options.logger ?? {}
   }
 
@@ -105,8 +107,9 @@ export class DumateAdapter {
    * the whole filtering mechanism: the picker lists exactly this array.
    */
   async listModels(provider) {
-    const enabled = new Set(this.store.enabledModels())
-    return MODELS.filter(entry => enabled.has(entry.id)).map(entry => ({
+    const rows = await this.#catalogRows()
+    const enabled = new Set(this.store.enabledModels(rows))
+    return rows.filter(entry => enabled.has(entry.id)).map(entry => ({
       provider,
       id: entry.id,
       name: entry.name,
@@ -116,7 +119,8 @@ export class DumateAdapter {
 
   /** Full metadata for one exact model. */
   async resolveModel(provider, model) {
-    const entry = modelInfo(model)
+    const rows = await this.#catalogRows()
+    const entry = rows.find(row => row.id === model)
     if (entry === undefined) {
       return {
         provider,
@@ -133,13 +137,61 @@ export class DumateAdapter {
       inputModalities: entry.vision ? ['text', 'image'] : ['text'],
       context: { contextWindow: entry.context },
       defaultMaxTokens: Math.min(entry.maxOutput, FALLBACK_MAX_TOKENS),
-      ...(supportsReasoning(entry.id) ? { reasoning: { efforts: REASONING_EFFORTS } } : {}),
+      ...(this.#effortsOf(entry).length > 0
+        ? {
+            reasoning: {
+              efforts: this.#effortsOf(entry),
+              // The upstream names the effort a model starts on; the harness
+              // applies it when the caller names none.
+              ...(this.#defaultEffortOf(entry) === undefined ? {} : { defaultEffort: this.#defaultEffortOf(entry) }),
+            },
+          }
+        : {}),
     }
+  }
+
+  /**
+   * The live catalog rows, fetched when the gateway can be reached.
+   *
+   * @returns {Promise<Array<object>>} catalog rows.
+   */
+  async #catalogRows() {
+    if (this.catalog === undefined) return []
+    // Any account with a cookie will do: the catalog is a public listing, not
+    // a per-account quota, and a parked account must not empty the picker.
+    const account = this.pool.pick({}) ?? this.store.accounts().find(entry => entry.cookie !== '')
+    if (account === undefined) return this.catalog.models
+    const token = await this.tokens.token(account.id, account.cookie)
+    if (!token.ok) return this.catalog.models
+    return this.catalog.list(token.token)
+  }
+
+  /**
+   * The reasoning ladder one model offers.
+   *
+   * @param {object} entry - a catalog row.
+   * @returns {Array<object>} the effort options, empty when the model has none.
+   */
+  #effortsOf(entry) {
+    if (this.catalog === undefined) return []
+    return this.catalog.effortsOf(entry)
+  }
+
+  /**
+   * The effort this model starts on.
+   *
+   * @param {object} entry - a catalog row.
+   * @returns {string|undefined} the default effort id, when the model has one.
+   */
+  #defaultEffortOf(entry) {
+    if (this.catalog === undefined) return undefined
+    return this.catalog.defaultEffortOf(entry)
   }
 
   /** Bind metadata and dispatch to one generation, as the contract asks. */
   async prepareCall(provider, model) {
-    const entry = modelInfo(model) ?? null
+    const rows = await this.#catalogRows()
+    const entry = rows.find(row => row.id === model) ?? null
     return {
       model: await this.resolveModel(provider, model),
       stream: options => this.stream({ ...options, provider, model }),
@@ -151,7 +203,8 @@ export class DumateAdapter {
    * yielded yet.
    */
   async *stream(options) {
-    const entry = modelInfo(options.model) ?? null
+    const rows = await this.#catalogRows()
+    const entry = rows.find(row => row.id === options.model) ?? null
     const images = entry?.vision === true
       ? await prepareRequestImages(options.messages, this.attachments?.(), IMAGE_BUDGET, options.signal, this.logger)
       : undefined

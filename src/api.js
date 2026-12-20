@@ -11,7 +11,7 @@
  *
  * @module src/api
  */
-import { WEB_BASE, WEB_PATHS } from './constants.js'
+import { CHECKIN_BASE, QUOTA_BASE, WEB_BASE, WEB_PATHS } from './constants.js'
 import { csrfFrom } from './cookie.js'
 import { requestText, webHeaders } from './http.js'
 
@@ -36,13 +36,32 @@ function money(value, fallback = 0) {
  * @returns {Promise<{ok:boolean, status:number, json:any, text:string, expired:boolean, error?:string}>}
  */
 export async function webCall(account, path, options = {}) {
+  return webCallOn(account, WEB_BASE, path, options)
+}
+
+/**
+ * Call one web endpoint on a given host with the account's cookie.
+ *
+ * The host is a parameter because the check-in claim only answers on the BCE
+ * console host while every read-only endpoint answers on the web host.
+ *
+ * @param {{cookie:string}} account
+ * @param {string} base - the origin to call.
+ * @param {string} path - path including any query string.
+ * @param {object} [options]
+ * @param {string} [options.method]
+ * @param {unknown} [options.body] - serialized as JSON when present.
+ * @param {AbortSignal} [options.signal]
+ * @returns {Promise<{ok:boolean, status:number, json:any, text:string, expired:boolean, error?:string}>}
+ */
+export async function webCallOn(account, base, path, options = {}) {
   const cookie = account?.cookie ?? ''
   const csrf = csrfFrom(cookie)
   const headers = webHeaders(cookie === '' ? {} : { cookie })
   if (csrf !== '') headers.csrftoken = csrf
   const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
   if (payload !== undefined) headers['content-type'] = 'application/json'
-  const result = await requestText(`${WEB_BASE}${path}`, {
+  const result = await requestText(`${base}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: payload,
@@ -66,7 +85,15 @@ export async function webCall(account, path, options = {}) {
   }
 }
 
-/** Raw check-in status payload (`result` of loginBonusInfo). */
+/**
+ * Raw check-in status payload (`result` of loginBonusInfo).
+ *
+ * `entranceText` is the upstream's own sentence describing today's grant
+ * ("每日签到双端领 500 积分"), and `issuedToast` names what this client
+ * already took ("今日已领取 200 积分，前往 PC 端可再领取 300 积分"). Both
+ * are read so the UI can state the real remaining amount instead of the
+ * plugin's old assumption of a flat 200.
+ */
 export async function checkinStatus(account, options = {}) {
   const response = await webCall(account, WEB_PATHS.checkinInfo, options)
   if (!response.ok) return { ok: false, error: response.error, expired: response.expired }
@@ -89,7 +116,10 @@ export async function checkinStatus(account, options = {}) {
 
 /** Claim today's bonus. The endpoint is idempotent; a second call returns the same verdict. */
 export async function claimCheckin(account, options = {}) {
-  const response = await webCall(account, WEB_PATHS.checkin, { ...options, method: 'POST', body: {} })
+  // The claim goes to the BCE console host: `www.dumate.cn` refuses this
+  // endpoint with 403 (see CHECKIN_BASE), which is what made every check-in
+  // fail while the status read kept working.
+  const response = await webCallOn(account, CHECKIN_BASE, WEB_PATHS.checkin, { ...options, method: 'POST', body: {} })
   if (!response.ok) return { ok: false, error: response.error, expired: response.expired }
   return { ok: true, result: response.json?.result ?? null }
 }
@@ -132,7 +162,8 @@ export async function usageRecords(account, window, options = {}) {
   q.set('endAt', String(Math.floor(window.endAt)))
   q.set('page', String(window.page ?? 1))
   q.set('limit', String(window.limit ?? 100))
-  const response = await webCall(account, `${WEB_PATHS.usageRecords}?${q.toString()}`, options)
+  // The consumption records live on the BCE console host, like the overview.
+  const response = await webCallOn(account, QUOTA_BASE, `${WEB_PATHS.usageRecords}?${q.toString()}`, options)
   if (!response.ok) return { ok: false, rows: [], consumedPoints: 0, totalCount: 0, error: response.error, expired: response.expired }
   const result = response.json?.result ?? {}
   const raw = Array.isArray(result.list) ? result.list : []
@@ -169,7 +200,9 @@ export async function usageRecords(account, window, options = {}) {
  *   nextExpiryAt:number, error?:string, expired?:boolean}>}
  */
 export async function quotaOverview(account, options = {}) {
-  const response = await webCall(account, WEB_PATHS.quota, options)
+  // The points overview answers on the BCE console host; the web host returns
+  // an empty body for it (see QUOTA_BASE).
+  const response = await webCallOn(account, QUOTA_BASE, WEB_PATHS.quota, options)
   if (!response.ok) {
     return { ok: false, error: response.error, expired: response.expired, remaining: 0, used: 0, granted: 0, isSubscribed: false, packages: [], external: [], nextExpiryAt: 0 }
   }
