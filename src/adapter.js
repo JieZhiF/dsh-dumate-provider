@@ -35,8 +35,19 @@ export class DumateError extends Error {
 }
 
 /** Turn an HTTP status into the failure shape the harness understands. */
-function classifyStatus(status, body) {
+export function classifyStatus(status, body) {
   const detail = typeof body === 'string' && body !== '' ? body.slice(0, 300) : ''
+  // A 403 can mean "this account may not call this model", not an expired
+  // cookie. The gateway says `model_access_denied` for that case; treating it
+  // as AUTH parked a healthy account for the full cooldown. It is a per-model
+  // permission failure, so it must not mark the account or invalidate its
+  // token.
+  if (status === 403 && /model_access_denied/i.test(detail)) {
+    return new DumateError(
+      '搭子网关拒绝了这个模型 (HTTP 403 model_access_denied)：当前账号没有该模型的权限，换一个模型即可',
+      { code: 'MODEL_DENIED', status, retryable: false },
+    )
+  }
   if (status === 401 || status === 403) {
     return new DumateError(`搭子网关拒绝了登录凭证 (HTTP ${status})：Cookie 可能已过期，请在设置页重新登录`, { code: 'AUTH', status, retryable: false })
   }
@@ -185,6 +196,13 @@ export class DumateAdapter {
       } catch (error) {
         // Nothing was handed over yet, so this account may be swapped out.
         const failure = this.#classify(error)
+        if (failure.code === 'MODEL_DENIED') {
+          // This account cannot see the model; another one might. Do not
+          // park it (the cookie is fine) and let the loop try the next
+          // account.
+          lastError = failure
+          continue
+        }
         this.pool.markFailure(account.id, { message: failure.message, status: failure.status, auth: failure.code === 'AUTH' })
         if (failure.code === 'AUTH') this.tokens.invalidate(account.id)
         lastError = failure
@@ -204,7 +222,9 @@ export class DumateAdapter {
         }
       } catch (error) {
         const failure = this.#classify(error)
-        this.pool.markFailure(account.id, { message: failure.message, status: failure.status, auth: failure.code === 'AUTH' })
+        if (failure.code !== 'MODEL_DENIED') {
+          this.pool.markFailure(account.id, { message: failure.message, status: failure.status, auth: failure.code === 'AUTH' })
+        }
         // A broken stream was still billed for what it generated; fold the
         // charges before reporting the failure.
         void this.usage?.turnEnd(account, sessionId).catch(() => {})

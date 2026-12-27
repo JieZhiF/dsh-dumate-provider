@@ -552,6 +552,65 @@ test('toWireMessages keeps pure text messages as strings', () => {
   assert.deepEqual(wire, [{ role: 'user', content: '第一段第二段' }])
 })
 
+test('toWireMessages re-sends a tool result image to a vision model as a user message', () => {
+  const ref = { attachmentId: 'sha256:tool', mediaType: 'image/png', bytes: 4, width: 10, height: 10, name: 't.png' }
+  const version = { data: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]), mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
+  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: '看这张图' }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '<path>/t.png</path>' }, { type: 'image', attachment: ref }] },
+  ]
+
+  const wire = toWireMessages(messages, { vision: true, images })
+
+  assert.equal(wire.length, 4)
+  assert.deepEqual(wire[2], { role: 'tool', tool_call_id: 'c1', content: '<path>/t.png</path>' })
+  assert.equal(wire[3].role, 'user')
+  assert.equal(wire[3].content[0].type, 'text')
+  assert.match(wire[3].content[0].text, /"t\.png" \(sha256:tool\)/)
+  assert.deepEqual(wire[3].content[1], {
+    type: 'image_url',
+    image_url: { url: `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}` },
+  })
+})
+
+test('toWireMessages appends tool images only after the contiguous tool results', () => {
+  const ref = { attachmentId: 'sha256:tool2', mediaType: 'image/png', bytes: 4, width: 10, height: 10, name: 't2.png' }
+  const version = { data: Uint8Array.from([1, 2, 3, 4]), mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
+  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
+  const messages = [
+    {
+      role: 'assistant',
+      content: [
+        { type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' },
+        { type: 'tool-call', id: 'c2', name: 'read_text', arguments: '{}' },
+      ],
+    },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'image', attachment: ref }] },
+    { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: 'done' }] },
+  ]
+
+  const wire = toWireMessages(messages, { vision: true, images })
+
+  assert.deepEqual(wire.slice(1, 3), [
+    { role: 'tool', tool_call_id: 'c1', content: '' },
+    { role: 'tool', tool_call_id: 'c2', content: 'done' },
+  ])
+  assert.equal(wire.length, 4)
+  assert.equal(wire[3].role, 'user')
+  assert.equal(wire[3].content.some(part => part.type === 'image_url'), true)
+})
+
+test('toWireMessages does not re-send tool images to a text-only model', () => {
+  const ref = { attachmentId: 'sha256:tool3', mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
+  const images = { versions: new Map(), skipped: new Set([ref.attachmentId]) }
+  const wire = toWireMessages([
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'result' }, { type: 'image', attachment: ref }] },
+  ], { vision: false, images })
+  assert.deepEqual(wire, [{ role: 'tool', tool_call_id: 'c1', content: 'result' }])
+})
+
 test('prepareRequestImages deduplicates by attachmentId and enforces count and byte budgets', async () => {
   const ref1 = { attachmentId: 'sha256:1111', mediaType: 'image/png', bytes: 400, width: 100, height: 80 }
   const ref2 = { attachmentId: 'sha256:2222', mediaType: 'image/jpeg', bytes: 500, width: 200, height: 150 }
@@ -630,4 +689,15 @@ test('imageRequestTarget clamps maxBytes to REQUEST_IMAGE_MAX_BYTES', async () =
     height: 1000,
     maxBytes: REQUEST_IMAGE_MAX_BYTES,
   })
+})
+
+test('classifyStatus separates model_access_denied from an expired cookie', async () => {
+  const { classifyStatus } = await import('../src/adapter.js')
+  const denied = classifyStatus(403, '{"error":{"code":"model_access_denied","message":"model_access_denied. 无权访问"}}')
+  assert.equal(denied.code, 'MODEL_DENIED')
+  assert.equal(denied.status, 403)
+  assert.equal(denied.retryable, false)
+  assert.match(denied.message, /没有该模型的权限/)
+  assert.equal(classifyStatus(403, '{"error":{"code":"forbidden"}}').code, 'AUTH')
+  assert.equal(classifyStatus(401, '').code, 'AUTH')
 })

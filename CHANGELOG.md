@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.1 — 2026-12-27
+
+- **工具结果的图片**：修复 `role: "tool"` 消息里的图片被静默丢弃、视觉模型收不到的
+  问题。Chat Completions 不允许 `tool` 消息携带 `image_url`，现在把连续工具结果中的
+  图片合并为紧随其后的一条 `user` 消息重发，工具调用与结果仍保持配对顺序。
+- **余额恒为 0**：`quota_overview` 改走 `console.bce.baidu.com`（失败时回退
+  `www.dumate.cn`）；`webCall` 不再把空 body 或非 JSON 响应判为成功。
+- **无权限模型不再锁账号**：网关的 `403 model_access_denied` 现在归类为
+  `MODEL_DENIED`，不当作 Cookie 过期、不写账号冷却、不使 token 失效，并继续尝试
+  其它账号。
+- README 的 Release 直装地址从失效的 v1.5.0 更新到 v1.7.0。
+- 测试 67 → 74：工具图片重发与连续工具结果分组、空/非 JSON 响应判定、
+  `model_access_denied` 分类。
+
 ## 1.7.0 — 2026-11-21
 
 - **视觉模型图片输入**：修复视觉模型收到 `[图片]` 字面量占位而看不到图片的问题。

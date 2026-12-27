@@ -27,7 +27,7 @@ dsh plugin --profile web add github:JieZhiF/dsh-dumate-provider
 **Release tarball** (no npm account needed):
 
 ```bash
-dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v1.5.0/dsh-dumate-provider-1.5.0.tgz
+dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v1.7.0/dsh-dumate-provider-1.7.0.tgz
 ```
 
 **npm**:

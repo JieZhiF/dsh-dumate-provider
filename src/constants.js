@@ -35,11 +35,19 @@ export const USER_AGENT =
 export const WEB_BASE = 'https://www.dumate.cn'
 
 /**
+ * BCE console entry point. It serves the same token issuer as `WEB_BASE` and,
+ * measured 2026-12-17, the points overview that `WEB_BASE` answers with an
+ * empty body. The desktop client lives here, so it is also the fallback for
+ * the web account APIs.
+ */
+export const CONSOLE_BASE = 'https://console.bce.baidu.com'
+
+/**
  * Second entry point to the same token issuer. Measured on 2026-11-17: both
  * hosts return the same token and expiry, so this is a failover host, not a
  * different service.
  */
-export const TOKEN_HOSTS = ['https://www.dumate.cn', 'https://console.bce.baidu.com']
+export const TOKEN_HOSTS = [WEB_BASE, CONSOLE_BASE]
 
 /** OpenAI-compatible gateway that actually serves the models. */
 export const CHAT_BASE = 'https://dumate-svc.baidu.com'
@@ -50,7 +58,7 @@ export const TOKEN_PATH = '/api/dumate/app/token/get'
 /** Chat completions path on the gateway host. */
 export const CHAT_PATH = '/gateway/apis/v1/chat/completions'
 
-/** Points and check-in endpoints, all on WEB_BASE with the web cookie. */
+/** Points and check-in endpoints, called with the web cookie. */
 export const WEB_PATHS = {
   checkinInfo: '/api/dumate/points/loginBonusInfo',
   checkin: '/api/dumate/points/loginBonus',

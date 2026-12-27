@@ -146,6 +146,31 @@ function textOf(blocks) {
 }
 
 /**
+ * Project one image block: a text handle plus inline bytes when the version
+ * was pre-read, or a text placeholder when it was not (non-vision model,
+ * budget limit, unreadable attachment).
+ *
+ * @param {object} block
+ * @param {boolean} vision
+ * @param {Map<string,object>|undefined} versions
+ * @returns {Array<object>}
+ */
+function imagePartsOf(block, vision, versions) {
+  const id = block?.attachment?.attachmentId
+  const version = vision === true && id !== undefined ? versions?.get(id) : undefined
+  if (version !== undefined) {
+    return [
+      { type: 'text', text: imageHandleText(block.attachment, version) },
+      {
+        type: 'image_url',
+        image_url: { url: `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}` },
+      },
+    ]
+  }
+  return [{ type: 'text', text: imagePlaceholderText(block.attachment, vision === true) }]
+}
+
+/**
  * Project harness messages onto Chat Completions messages.
  *
  * @param {Array<object>} messages - `GenerateOptions.messages`.
@@ -161,9 +186,22 @@ export function toWireMessages(messages, options = {}) {
   if (typeof options.system === 'string' && options.system.trim() !== '') systemParts.push(options.system)
   const versions = options.images?.versions
 
+  // Chat Completions only lets a `user` message carry `image_url` parts. A
+  // tool result cannot carry them, so its images are collected and re-sent as
+  // one `user` message after the contiguous run of tool results. That keeps
+  // every tool_call paired with its reply (a `user` message between two tool
+  // replies can be rejected by strict gateways) while the vision model still
+  // receives the bytes.
+  const pendingToolImages = []
+  const flushToolImages = () => {
+    if (pendingToolImages.length === 0) return
+    wire.push({ role: 'user', content: pendingToolImages.splice(0) })
+  }
+
   for (const message of messages ?? []) {
     if (message === null || typeof message !== 'object') continue
     const blocks = Array.isArray(message.content) ? message.content : []
+    if (message.role !== 'tool') flushToolImages()
     switch (message.role) {
       case 'system': {
         const text = textOf(blocks)
@@ -176,17 +214,7 @@ export function toWireMessages(messages, options = {}) {
           if (block?.type === 'text' && typeof block.text === 'string') {
             if (block.text !== '') parts.push({ type: 'text', text: block.text })
           } else if (block?.type === 'image') {
-            const id = block.attachment?.attachmentId
-            const version = options.vision === true && id !== undefined ? versions?.get(id) : undefined
-            if (version !== undefined) {
-              parts.push({ type: 'text', text: imageHandleText(block.attachment, version) })
-              parts.push({
-                type: 'image_url',
-                image_url: { url: `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}` },
-              })
-            } else {
-              parts.push({ type: 'text', text: imagePlaceholderText(block.attachment, options.vision === true) })
-            }
+            parts.push(...imagePartsOf(block, options.vision === true, versions))
           } else if (block?.type === 'file') {
             parts.push({ type: 'text', text: filePlaceholder(block) })
           }
@@ -222,6 +250,11 @@ export function toWireMessages(messages, options = {}) {
         const callId = message.toolCallId ?? message.source?.callId ?? ''
         if (callId === '') break
         wire.push({ role: 'tool', tool_call_id: String(callId), content })
+        if (options.vision === true) {
+          for (const block of blocks) {
+            if (block?.type === 'image') pendingToolImages.push(...imagePartsOf(block, true, versions))
+          }
+        }
         break
       }
       default:
@@ -229,6 +262,7 @@ export function toWireMessages(messages, options = {}) {
     }
   }
 
+  flushToolImages()
   if (systemParts.length > 0) wire.unshift({ role: 'system', content: systemParts.join('\n\n') })
   return wire
 }
@@ -470,4 +504,3 @@ export class BlockWriter {
     return out
   }
 }
-

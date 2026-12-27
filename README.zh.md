@@ -27,7 +27,7 @@ dsh plugin --profile web add github:JieZhiF/dsh-dumate-provider
 **Release 直装**（不需要 npm 账号，推荐离线/受限网络）：
 
 ```bash
-dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v1.5.0/dsh-dumate-provider-1.5.0.tgz
+dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v1.7.0/dsh-dumate-provider-1.7.0.tgz
 ```
 
 **npm 直装**：

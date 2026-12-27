@@ -11,7 +11,7 @@
  *
  * @module src/api
  */
-import { WEB_BASE, WEB_PATHS } from './constants.js'
+import { CONSOLE_BASE, WEB_BASE, WEB_PATHS } from './constants.js'
 import { csrfFrom } from './cookie.js'
 import { requestText, webHeaders } from './http.js'
 
@@ -33,6 +33,7 @@ function money(value, fallback = 0) {
  * @param {string} [options.method]
  * @param {unknown} [options.body] - serialized as JSON when present.
  * @param {AbortSignal} [options.signal]
+ * @param {string} [options.base] - origin to call; defaults to `WEB_BASE`.
  * @returns {Promise<{ok:boolean, status:number, json:any, text:string, expired:boolean, error?:string}>}
  */
 export async function webCall(account, path, options = {}) {
@@ -42,7 +43,7 @@ export async function webCall(account, path, options = {}) {
   if (csrf !== '') headers.csrftoken = csrf
   const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
   if (payload !== undefined) headers['content-type'] = 'application/json'
-  const result = await requestText(`${WEB_BASE}${path}`, {
+  const result = await requestText(`${options.base ?? WEB_BASE}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: payload,
@@ -55,14 +56,23 @@ export async function webCall(account, path, options = {}) {
     result.status === 401 ||
     EXPIRED_CODES.has(json?.code) ||
     /登录凭证已过期|请重新登录|not logged in/i.test(bodyMessage)
-  const ok = result.status >= 200 && result.status < 300 && (json === null ? true : json.success !== false && (json.code === undefined || json.code === 0))
+  // An empty body or an HTML error page parses to null. Treating that as
+  // success hid real failures — notably quota_overview, whose empty 200 body
+  // turned into a zero balance instead of an error.
+  const ok = result.status >= 200 && result.status < 300 && json !== null && json.success !== false && (json.code === undefined || json.code === 0)
+  let error
+  if (!ok) {
+    error = json === null
+      ? result.error ?? `接口返回了空响应或非 JSON 内容 (HTTP ${result.status || 'network error'})`
+      : bodyMessage || result.error || `HTTP ${result.status || 'network error'}`
+  }
   return {
     ok,
     status: result.status,
     json,
     text: result.text,
     expired,
-    error: ok ? undefined : bodyMessage || result.error || `HTTP ${result.status || 'network error'}`,
+    error,
   }
 }
 
@@ -169,7 +179,13 @@ export async function usageRecords(account, window, options = {}) {
  *   nextExpiryAt:number, error?:string, expired?:boolean}>}
  */
 export async function quotaOverview(account, options = {}) {
-  const response = await webCall(account, WEB_PATHS.quota, options)
+  // `www.dumate.cn` answers this endpoint with HTTP 200 and an empty body; the
+  // BCE console host serves the same path with the full package payload.
+  // Prefer it, but keep the web host as a fallback where only it is reachable.
+  let response = await webCall(account, WEB_PATHS.quota, { ...options, base: CONSOLE_BASE })
+  if (!response.ok && response.expired !== true) {
+    response = await webCall(account, WEB_PATHS.quota, options)
+  }
   if (!response.ok) {
     return { ok: false, error: response.error, expired: response.expired, remaining: 0, used: 0, granted: 0, isSubscribed: false, packages: [], external: [], nextExpiryAt: 0 }
   }
