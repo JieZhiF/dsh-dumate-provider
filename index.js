@@ -31,6 +31,7 @@ import { createApi, createHandlers } from './src/routes.js'
 import { Store, isPlaceholderName } from './src/store.js'
 import { UsageTracker } from './src/usage.js'
 import { CatalogService } from './src/catalog-service.js'
+import { bindTimer } from './src/timer.js'
 
 /** How often the scheduler looks at the clock. */
 const TICK_MS = 60_000
@@ -193,7 +194,7 @@ export async function apply(ctx) {
     if (rows.length !== before) deps.onCatalogChange()
   }
 
-  ctx.inject(['timer'], scoped => scoped.effect(() => {
+  bindTimer(ctx, `${PLUGIN_NAME}: catalog refresh`, scoped => {
     // The first fetch waits for the mount to finish; the tick keeps the
     // catalog fresh without asking the gateway on every picker render.
     const first = scoped.timeout(() => { void refreshCatalog(true) }, 5_000)
@@ -202,10 +203,10 @@ export async function apply(ctx) {
       first()
       every()
     }
-  }, `${PLUGIN_NAME}: catalog refresh`))
+  })
 
   // ── scheduler: daily check-in + periodic balance ──────────────────────────
-  ctx.inject(['timer'], scoped => scoped.effect(() => {
+  bindTimer(ctx, `${PLUGIN_NAME}: check-in scheduler`, scoped => {
     let lastBalanceAt = 0
     const tick = () => {
       void (async () => {
@@ -241,7 +242,7 @@ export async function apply(ctx) {
       first()
       every()
     }
-  }, `${PLUGIN_NAME}: check-in scheduler`))
+  })
 
   // ── dsh-go native half (phone app) ────────────────────────────────────────
   // Only registers when the bridge service is present: on the web/desktop Host

@@ -1,7 +1,7 @@
 # 发布 / 投稿清单
 
-本仓库是 `JieZhiF/dsh-dumate-provider`（版本 2.0.1），发布以 GitHub 为主：
-推 `main` 并打 `v2.0.1` tag，`.github/workflows/release.yml` 会自动打包并把 `.tgz` 挂到 Release；
+本仓库是 `JieZhiF/dsh-dumate-provider`（版本 2.0.2），发布以 GitHub 为主：
+推 `main` 并打 `v2.0.2` tag，`.github/workflows/release.yml` 会自动打包并把 `.tgz` 挂到 Release；
 `publish.yml` 在配置 `NPM_TOKEN` 后发布到 `dsh-dumate-provider`。
 
 ---
@@ -56,7 +56,7 @@ icon: https://raw.githubusercontent.com/JieZhiF/dsh-dumate-provider/main/assets/
 - `category: model` —— 它是一个 provider/模型接入插件，归类正确。
 - 描述含 `:` 必须加引号（上面已加）。
 - 仓库需有 `dsh.bundle` manifest —— 本仓库 `package.json` 的 `dsh.bundle.patch` + 根目录 `cordis.patch.yml` 已满足。
-- 仓库需有真实可运行代码 —— 有（`src/` + `index.js` + 90 个单测）。
+- 仓库需有真实可运行代码 —— 有（`src/` + `index.js` + 92 个单测）。
 - 仓库需创建满 1 天 —— 新建当天提会被 CI 挡，隔天再提即可。
 - 描述必须属实：实时模型目录、多账号故障切换、余额、每日签到，都与代码一致。
 
@@ -85,15 +85,15 @@ npm pack --dry-run
 ## 发布前自检（本机已跑过）
 
 - [x] `npm run check` —— 全部模块语法通过
-- [x] `npm test` —— 90 个单测（89 通过、1 项原有跳过）
+- [x] `npm test` —— 92 个单测（91 通过、1 项原有跳过）
 - [x] `npm pack --dry-run` —— 只含 index/client/src/locale/docs/icon/assets/README/LICENSE/CHANGELOG/cordis.patch.yml
 - [x] 全仓库与 git 历史无凭据泄露（BDUSS / sessionid / API key / cookie 明文均无）
-- [x] `engines.dsh` 覆盖 0.1.7–0.3.x，`dshReleases` 含 `0.3.0-rc.4` 标注 compatible
+- [x] `engines.dsh` 覆盖 0.1.7–0.4.x，`dshReleases` 含 `0.3.0-rc.4`、`0.4.0-rc.1` 标注 compatible
 - [x] 风险横幅 + 「个人版没有 API」提示 + 官方 API 文档链接齐备
 
 ## 版本号一致性
 
-当前 `package.json` = **2.0.1**。若发 npm 与 GitHub 用同一版本，直接推即可；
+当前 `package.json` = **2.0.2**。若发 npm 与 GitHub 用同一版本，直接推即可；
 若之后改动过代码，记得同步 `package.json`、`CHANGELOG.md` 顶部的版本条目。
 
 ---

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.2 — 2026-12-27
+
+- **DSH 0.4.0-rc.1 兼容**：Timer 服务在 0.4 中从 `timer` 改名为 `std:timer`。
+  插件现在同时注入 `std:timer` 与 `timer`，只启动一次定时器；0.4 上目录刷新和
+  签到调度器正常绑定，0.3 仍走旧服务键。
+- `engines.dsh` 与 `dsh.compatibility.dsh` 增加 `>=0.4.0-rc.1 <0.5.0-0`，
+  `dshReleases` 标记 `0.4.0-rc.1` 兼容。
+- 在 DSH `0.4.0-rc.1` 实测插件层加载、设置 API 与定时器绑定；在 `0.3.0-rc.2`
+  回归通过。
+- 测试 90 → 92：新增 Timer 双服务键与单次绑定用例。
+
 ## 2.0.1 — 2026-12-27
 
 并入社区 fork `Superco01-Ti/dsh-dumate-provider` 的 2.0.0 改动，并在其上补齐两个 issue 的修复：

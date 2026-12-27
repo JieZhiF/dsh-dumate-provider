@@ -57,5 +57,5 @@ In DSH the official API fits the generic OpenAI-compatible provider (`llm-pi-ai`
 
 ## Compatibility
 
-- DSH `0.1.7` line (verified on `0.1.7-rc.2`), `0.2.0`–`0.2.2` (including `0.2.2-rc.3`) and `0.3.0-rc.4` (verified); stable `0.1.8`/`0.1.9` fall in range when published.
+- DSH `0.1.7` line (verified on `0.1.7-rc.2`), `0.2.0`–`0.2.2` (including `0.2.2-rc.3`), `0.3.0-rc.4` and `0.4.0-rc.1` (verified); stable `0.1.8`/`0.1.9` fall in range when published.
 - The Host half imports no `@deepseek-ai/*` package: the adapter implements the contract structurally, so there is no peer-version matrix to satisfy.

@@ -9,7 +9,7 @@ DeepSeek Harness（DSH）原生插件：把**百度搭子 DuMate 账号**（免�
 - 流式 / 工具调用 / 思考块；中文按 `StringDecoder` 解码，不跨包坏字
 - 多账号池、冷却与故障转移；401 先刷 token 再判 Cookie 失效
 - 每日北京时间自动签到（默认 09:17，走 BCE 控制台领取当日全额）、余额按包统计与阈值提醒、按模型开关，以及侧边栏的日常面板
-- 兼容 DSH **0.1.7 线**（0.1.7-rc.2 实测）、**0.2.0–0.2.2（含 rc.3）**、**0.3.0-rc.4**；宿主侧不 import 任何 `@deepseek-ai/*`，无 peer 版本矩阵
+- 兼容 DSH **0.1.7 线**（0.1.7-rc.2 实测）、**0.2.0–0.2.2（含 rc.3）**、**0.3.0-rc.4**、**0.4.0-rc.1**；宿主侧不 import 任何 `@deepseek-ai/*`，无 peer 版本矩阵
 
 ## 安装
 
@@ -23,10 +23,10 @@ DeepSeek Harness（DSH）原生插件：把**百度搭子 DuMate 账号**（免�
 dsh plugin --profile web add github:JieZhiF/dsh-dumate-provider
 ```
 
-**Release 直装**（锁定 v2.0.1，不需要 npm 账号，适合离线/受限网络）：
+**Release 直装**（锁定 v2.0.2，不需要 npm 账号，适合离线/受限网络）：
 
 ```bash
-dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v2.0.1/dsh-dumate-provider-2.0.1.tgz
+dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v2.0.2/dsh-dumate-provider-2.0.2.tgz
 ```
 
 **npm 直装**：

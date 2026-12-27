@@ -9,7 +9,7 @@ Native DeepSeek Harness (DSH) plugin: connects a **Baidu DuMate account** (free,
 - Streaming, tool calls and reasoning blocks; SSE decoded with `StringDecoder` so Chinese text never corrupts across chunks
 - Multi-account pool with cooldown and failover; a 401 refreshes the token before the cookie is declared dead
 - Automatic daily check-in at 09:17 Beijing time (claims through the BCE console host for the full daily grant), per-package balance with a configurable alert, per-model switches, and a sidebar panel with the daily view
-- Compatible with the DSH **0.1.7** line (verified on 0.1.7-rc.2), **0.2.0–0.2.2** (incl. rc.3) and **0.3.0-rc.4**; the Host half imports no `@deepseek-ai/*` package, so there is no peer-version matrix
+- Compatible with the DSH **0.1.7** line (verified on 0.1.7-rc.2), **0.2.0–0.2.2** (incl. rc.3), **0.3.0-rc.4** and **0.4.0-rc.1**; the Host half imports no `@deepseek-ai/*` package, so there is no peer-version matrix
 
 ## Install
 
@@ -23,10 +23,10 @@ Pick one. Restart DSH afterwards — a new provider is registered into the model
 dsh plugin --profile web add github:JieZhiF/dsh-dumate-provider
 ```
 
-**Release tarball** (pinned to v2.0.1, no npm account needed):
+**Release tarball** (pinned to v2.0.2, no npm account needed):
 
 ```bash
-dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v2.0.1/dsh-dumate-provider-2.0.1.tgz
+dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v2.0.2/dsh-dumate-provider-2.0.2.tgz
 ```
 
 **npm**:
