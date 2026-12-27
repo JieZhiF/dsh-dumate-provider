@@ -1,18 +1,42 @@
 # Changelog
 
-## 1.7.1 — 2026-12-27
+## 2.0.1 — 2026-12-27
 
-- **工具结果的图片**：修复 `role: "tool"` 消息里的图片被静默丢弃、视觉模型收不到的
-  问题。Chat Completions 不允许 `tool` 消息携带 `image_url`，现在把连续工具结果中的
-  图片合并为紧随其后的一条 `user` 消息重发，工具调用与结果仍保持配对顺序。
-- **余额恒为 0**：`quota_overview` 改走 `console.bce.baidu.com`（失败时回退
-  `www.dumate.cn`）；`webCall` 不再把空 body 或非 JSON 响应判为成功。
-- **无权限模型不再锁账号**：网关的 `403 model_access_denied` 现在归类为
-  `MODEL_DENIED`，不当作 Cookie 过期、不写账号冷却、不使 token 失效，并继续尝试
-  其它账号。
-- README 的 Release 直装地址从失效的 v1.5.0 更新到 v1.7.0。
-- 测试 67 → 74：工具图片重发与连续工具结果分组、空/非 JSON 响应判定、
-  `model_access_denied` 分类。
+并入社区 fork `Superco01-Ti/dsh-dumate-provider` 的 2.0.0 改动，并在其上补齐两个 issue 的修复：
+
+- **工具结果的图片**：保留 2.0.0 的重发方案，并改为把连续工具结果中的图片合并到该组之后的一条 `user` 消息，避免在多个 `tool` 结果之间插入 `user` 破坏配对。
+- **余额恒为 0**：`quota_overview` 优先走 BCE 控制台主机，失败时回退 `www.dumate.cn`；`webCallOn` 不再把空 body 或非 JSON 响应判为成功。
+- **无权限模型不再锁账号**：`403 model_access_denied` 归类为 `MODEL_DENIED`，不当作 Cookie 过期、不写账号冷却、不使 token 失效，并继续尝试其它账号。
+- 安装与仓库元数据指回 `JieZhiF/dsh-dumate-provider`（README、package.json、client.js、PUBLISHING.md）。
+- 测试 85 → 90：新增空/非 JSON 响应判定、工具图片分组、`model_access_denied` 分类用例。
+
+## 2.0.0 — 2026-12-20
+
+社区贡献（`Superco01-Ti/dsh-dumate-provider`），基于上游 1.7.0。
+
+- **实时模型目录**：新增 `src/catalog.js` / `src/catalog-service.js`，从网关
+  `/gateway/apis/v1/models` 拉取模型列表并缓存（约 10 分钟，后台每 30 分钟刷新），
+  过滤内部路由 / 工具模型；上下文、输出上限、视觉 / 视频模态、思考模式
+  （`never` / `always` / `switchable`）、各模型 `levels` 与默认强度全部取上游声明。
+  适配器 `listModels` / `resolveModel` / `prepareCall` / `stream` 与设置 API 共用这一份目录；
+  内置的 22 个模型降级为网关不可达时的兜底。模型开关按 id 持久化，实时目录新增的模型也能记住。
+- **侧边栏日常面板**：`client.js` 注册 `sidebar.panellist` 与 `main`（id `dumate-panel`），
+  展示可用积分 / 累计赠送 / 启用模型数、每个账号的余额与今日签到、全部签到与刷新、
+  逐模型开关与思考强度；与设置页读同一个同源 API。
+- **签到与额度端点修正**：签到领取、`quota_overview`、用量记录改走 BCE 控制台主机
+  （`console.bce.baidu.com`）；签到可拿到当日双端全额（写这条时 500），
+  总额与剩余量从上游文案解析，不再写死 +200。
+- **思考强度按上游词汇表**：`off` / `low` / `medium` / `high`，按模型 `levels` 校验后原样发送，
+  不再把 `low` 改写成 `high`，也不再发送上游不认识的 `max`；关闭思考发 `thinking:{type:'disabled'}`。
+- **工具结果里的图片**：Chat Completions 的 `tool` 消息不能带 `image_url`，
+  现在把图片以紧随其后的一条 `user` 消息重发，视觉模型不再看不到工具产出的图。
+- **宿主栅栏适配**：`connection.admit` 改为传入 `ConnectionTrustRequest`（绝对 URL、method、socket）；
+  `admit` 抛错（例如 fiber 未注入 `connection.authentication`）时回退到结构栅栏而不是一律 503；
+  设置 API 注册带 `auth: 'anonymous'` 并自带同源栅栏；拒绝回执带 `reason` / `source` / `detail`。
+- **兼容性**：`engines.dsh` 与 `dsh.compatibility` 增加 `>=0.3.0-rc.1 <0.4.0-0`，在 `0.3.0-rc.4` 实测。
+- 测试 67 → 85（84 通过、1 项原有跳过）：新增 `test/catalog.test.js`，覆盖目录投影、内部模型过滤、
+  回环拉取、缓存 / 失败回退 / 空目录保护、动态模型开关、签到额度解析、栅栏请求形状与回退；
+  旧的白名单式思考强度测试按上游动态能力重写，并补工具图片重发、面板 slot 注册用例。
 
 ## 1.7.0 — 2026-11-21
 

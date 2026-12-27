@@ -1,9 +1,10 @@
 /**
  * dsh-dumate-provider — browser half.
  *
- * Contributes one settings page (`settings.section` id `dumate-provider`) under
- * 设置 → 百度搭子, and nothing else: the model picker is fed by the Host half's
- * adapter, so there is no second UI to keep in sync.
+ * Contributes the settings page (`settings.section` id `dumate-provider`) under
+ * 设置 → 百度搭子, and the sidebar panel (`sidebar.panellist` + `main`, id
+ * `dumate-panel`) for the daily view. Both surfaces read the same same-origin
+ * API; the model picker is fed by the Host half's adapter.
  *
  * The page reads the plugin's own same-origin API (`/api/dumate-provider/*`)
  * rather than a typed Remote binding, because those routes exist on every host
@@ -32,7 +33,7 @@ window.__ModuleLoader__.load({
       zh: {
         nav: '百度搭子',
         title: '百度搭子',
-        subtitle: '搭子个人账号（免费 / Pro / Max）· 签到积分 · 22 个模型',
+        subtitle: '搭子个人账号（免费 / Pro / Max）· 签到积分 · 模型随网关实时更新',
         refresh: '刷新',
         refreshing: '刷新中…',
         accounts: '账号',
@@ -101,13 +102,13 @@ window.__ModuleLoader__.load({
         memberNo: '非会员',
         nextExpiry: '最近到期 {date}',
         checkinSettings: '每日签到',
-        autoCheckin: '每天自动签到（网页端，+200/天）',
-        checkinHint: '搭子把签到分成两端：网页端 +200 由本插件领取；PC 客户端另有 +300，需要在搭子桌面端自己领。',
+        autoCheckin: '每天自动签到（北京时间）',
+        checkinHint: '搭子每日签到双端共 500 积分（网页端 200 + PC 端 300）；插件从 PC 控制台领取，一次领完当天全部。',
         checkinTime: '签到时间（北京时间）',
         alert: '余额提醒',
         alertEnabled: '余额不足时在设置页提醒',
         threshold: '提醒阈值（积分）',
-        thresholdHint: '低于该积分时提醒。插件走网页端签到，每天 +200；约等于 {days} 天的签到量。',
+        thresholdHint: '低于该积分时提醒。每天签到约 +500（以实际到账为准）；约等于 {days} 天的签到量。',
         pointsUnit: '积分',
         planFree: '免费',
         planName: '{name} 会员',
@@ -148,7 +149,7 @@ window.__ModuleLoader__.load({
         checkinDaysHint: '共 {n} 天 · 来自搭子服务端，含插件之外的签到',
         checkinDaysNone: '暂无签到日期',
         empty: '还没有账号：先把搭子网页端的 Cookie 粘进来。',
-        lowBalance: '余额 {n} 积分，低于提醒阈值 {t} 积分，记得签到（网页端每天 +200）或补充积分。',
+        lowBalance: '余额 {n} 积分，低于提醒阈值 {t} 积分，记得签到或补充积分。',
         error: '操作失败',
         ok: '完成',
         saved: '已保存',
@@ -165,11 +166,21 @@ window.__ModuleLoader__.load({
         cookieBytes: 'Cookie {n} 字节',
         confirmed: 'Cookie 有效',
         failed: 'Cookie 无效',
+        panelSubtitle: '账号 · 积分 · 签到 · 模型',
+        panelRemaining: '可用积分',
+        panelGranted: '累计赠送',
+        panelModels: '启用模型',
+        panelSignedIn: '今日已签',
+        panelNotSignedIn: '今日未签',
+        panelDays: '天连续',
+        panelCheckinAll: '全部签到',
+        panelNoModels: '还没有模型：检查网络或网关',
+        panelEffort: '思考强度',
       },
       en: {
         nav: 'Baidu DuMate',
         title: 'Baidu DuMate',
-        subtitle: 'Personal accounts (free / Pro / Max) · check-in points · 22 models',
+        subtitle: 'Personal accounts (free / Pro / Max) · check-in points · live model catalog',
         refresh: 'Refresh',
         refreshing: 'Refreshing…',
         accounts: 'Accounts',
@@ -238,13 +249,13 @@ window.__ModuleLoader__.load({
         memberNo: 'No membership',
         nextExpiry: 'Next expiry {date}',
         checkinSettings: 'Daily check-in',
-        autoCheckin: 'Check in automatically every day (web end, +200/day)',
-        checkinHint: 'DuMate splits check-in into two ends: this plugin claims the web one (+200); the PC client grants another 300 that must be claimed in the desktop app.',
+        autoCheckin: 'Check in automatically every day (Beijing time)',
+        checkinHint: 'DuMate grants 500 points a day across both ends (200 web + 300 PC); this plugin claims through the PC console, collecting the whole daily grant at once.',
         checkinTime: 'Check-in time (Beijing)',
         alert: 'Balance alert',
         alertEnabled: 'Show a notice here when the balance is low',
         threshold: 'Alert threshold (points)',
-        thresholdHint: 'Warn below this many points. This plugin claims the web check-in (+200 a day), so this is about {days} day(s) of check-ins.',
+        thresholdHint: 'Warn below this many points. Check-in grants about 500 a day (whatever the upstream reports), so this is about {days} day(s) of check-ins.',
         pointsUnit: 'points',
         planFree: 'Free',
         planName: '{name} plan',
@@ -285,7 +296,7 @@ window.__ModuleLoader__.load({
         checkinDaysHint: '{n} days total · from the DuMate server, includes check-ins made outside this plugin',
         checkinDaysNone: 'No check-in dates yet',
         empty: 'No account yet — paste the DuMate web cookie first.',
-        lowBalance: 'Balance {n} points is below the alert threshold {t} points. Check in (+200 a day on the web) or top up.',
+        lowBalance: 'Balance {n} points is below the alert threshold {t} points. Check in or top up.',
         error: 'Failed',
         ok: 'Done',
         saved: 'Saved',
@@ -302,6 +313,16 @@ window.__ModuleLoader__.load({
         cookieBytes: 'cookie {n} bytes',
         confirmed: 'Cookie works',
         failed: 'Cookie rejected',
+        panelSubtitle: 'Accounts · points · check-in · models',
+        panelRemaining: 'Points left',
+        panelGranted: 'Granted',
+        panelModels: 'Models on',
+        panelSignedIn: 'Signed in',
+        panelNotSignedIn: 'Not signed in',
+        panelDays: 'days',
+        panelCheckinAll: 'Check in all',
+        panelNoModels: 'No models yet: check the network or the gateway',
+        panelEffort: 'Effort',
       },
     }
 
@@ -507,6 +528,27 @@ window.__ModuleLoader__.load({
       .dp-hint { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 12px; line-height: 1.6; }
       .dp-inline { display: grid; grid-template-columns: 160px 1fr; gap: 8px; align-items: center; }
       @media (max-width: 640px) { .dp-inline { grid-template-columns: 1fr; } }
+      /* the sidebar panel */
+      .dp-panel { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; max-width: 880px; }
+      .dp-panel-head { display: flex; flex-direction: column; gap: 2px; }
+      .dp-panel-title { font-size: 17px; font-weight: 650; }
+      .dp-panel-sub { font-size: 12.5px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+      .dp-panel-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+      .dp-panel-accounts { display: flex; flex-direction: column; gap: 8px; }
+      .dp-panel-account { display: flex; align-items: center; gap: 10px; border: 1px solid var(--dsw-alias-border-l1, #e5e7eb); border-radius: 10px; padding: 10px 12px; }
+      .dp-panel-account-name { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dp-panel-metric { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .dp-panel-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid; }
+      .dp-panel-badge.ok { color: var(--dsw-alias-state-success-primary, #16a34a); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 35%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 10%, transparent); }
+      .dp-panel-badge.warn { color: var(--dsw-alias-state-warning-primary, #d97706); border-color: color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 35%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, #d97706) 10%, transparent); }
+      .dp-panel-streak { font-size: 12px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+      .dp-panel-actions { display: flex; gap: 8px; }
+      .dp-panel-models { display: flex; flex-direction: column; gap: 6px; }
+      .dp-panel-model { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 4px 0; }
+      .dp-panel-model-name { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+      .dp-panel-model-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dp-panel-tag { font-size: 11.5px; padding: 1px 7px; border-radius: 7px; background: var(--dsw-alias-bg-layer-2, #f3f4f6); color: var(--dsw-alias-label-secondary, #4b5563); }
+      .dp-panel-effort { font-size: 11.5px; color: var(--dsw-alias-label-tertiary, #6b7280); font-variant-numeric: tabular-nums; }
     `
 
     function StyleOnce() {
@@ -1034,7 +1076,7 @@ window.__ModuleLoader__.load({
                 h('span', { key: 'u', className: 'dp-label' }, t('pointsUnit')),
               ]),
             ]),
-            h('div', { key: 'rh', className: 'dp-hint' }, t('thresholdHint', { days: Math.max(0.2, Math.round((Number(settings.alertThreshold ?? 1000) / 200) * 10) / 10) })),
+            h('div', { key: 'rh', className: 'dp-hint' }, t('thresholdHint', { days: Math.max(0.2, Math.round((Number(settings.alertThreshold ?? 1000) / 500) * 10) / 10) })),
           ]),
           h('div', { key: 'card3', className: 'dp-card' }, [
             h('div', { key: 'r1', className: 'dp-inline' }, [
@@ -1322,6 +1364,190 @@ window.__ModuleLoader__.load({
       ])
     }
 
+// ── the sidebar panel ───────────────────────────────────────────────────
+    // The settings page holds the full configuration; the panel is the daily
+    // view: which account is in use, how many points are left, whether today
+    // is signed in, and the model switches. It lives in the left sidebar so it
+    // is one click from the composer instead of buried in Settings.
+    //
+    // It talks to the same same-origin API as the settings page — one
+    // implementation, two surfaces.
+    const PANEL_ID = 'dumate-panel'
+
+    /** One line per account: name, points, today's check-in state. */
+    function PanelAccount(props) {
+      const { account, t } = props
+      const checkin = account.checkin ?? {}
+      const done = checkin.done === true
+      const streak = Number.isFinite(checkin.streak) ? checkin.streak : 0
+      return h('div', { className: 'dp-panel-account' }, [
+        h('div', { key: 'n', className: 'dp-panel-account-name' }, account.name),
+        h('div', { key: 'p', className: 'dp-panel-metric' }, formatPoints(account.balance?.remaining)),
+        h('div', {
+          key: 'c',
+          className: done ? 'dp-panel-badge ok' : 'dp-panel-badge warn',
+        }, done ? t('panelSignedIn') : t('panelNotSignedIn')),
+        streak > 0 ? h('div', { key: 's', className: 'dp-panel-streak' }, `${streak} ${t('panelDays')}`) : null,
+      ])
+    }
+
+    /** The icon the sidebar shows for this panel. */
+    function PanelIcon(props) {
+      const { size = 18 } = props ?? {}
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      }, [
+        h('circle', { key: 'c', cx: 12, cy: 12, r: 8 }),
+        h('path', { key: 'p', d: 'M9 10.5h6M9 14h4' }),
+      ])
+    }
+
+    /** The panel page, shown in the main column. */
+    function PanelPage(props) {
+      const { ctx } = props
+      const lang = langOf(ctx)
+      const t = useCallback((key, vars) => translate(lang, key, vars), [lang])
+      const [snapshot, setSnapshot] = useState(undefined)
+      const [busy, setBusy] = useState('')
+      const [notice, setNotice] = useState(undefined)
+
+      const call = useCallback(async (path, body) => {
+        const response = await fetch(`${API}/${path}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          credentials: 'same-origin',
+        })
+        const payload = await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }))
+        if (payload.ok !== true) throw new Error(payload.error ?? `HTTP ${response.status}`)
+        return payload
+      }, [])
+
+      const load = useCallback(async () => {
+        try {
+          setSnapshot(await call('state'))
+        } catch (error) {
+          setNotice({ kind: 'err', text: `${t('error')}: ${error.message}` })
+        }
+      }, [call, t])
+
+      useEffect(() => {
+        void load()
+        const seconds = Math.max(10, Number(snapshot?.settings?.refreshSeconds) || 30)
+        const timer = setInterval(() => { void load() }, seconds * 1000)
+        return () => clearInterval(timer)
+      }, [load, snapshot?.settings?.refreshSeconds])
+
+      const action = useCallback(async (key, run) => {
+        setBusy(key)
+        setNotice(undefined)
+        try {
+          const result = await run()
+          if (result !== undefined && result !== null) {
+            setNotice({ kind: 'ok', text: typeof result === 'string' ? result : (result.message ?? t('ok')) })
+          }
+          await load()
+        } catch (error) {
+          setNotice({ kind: 'err', text: `${t('error')}: ${error.message}` })
+        } finally {
+          setBusy('')
+        }
+      }, [load, t])
+
+      const accounts = Array.isArray(snapshot?.accounts) ? snapshot.accounts : []
+      const models = Array.isArray(snapshot?.models) ? snapshot.models : []
+      // The balance lives in `summary` (the aggregated view the settings page
+      // reads too); there is no top-level `balance` in the state payload.
+      const balance = snapshot?.summary ?? {}
+      const granted = Number.isFinite(balance.granted) ? balance.granted : 0
+      const remaining = Number.isFinite(balance.remaining) ? balance.remaining : 0
+
+      return h('div', { className: 'dp-panel' }, [
+        h(StyleOnce, { key: 'style' }),
+        h('div', { key: 'h', className: 'dp-panel-head' }, [
+          h('div', { key: 't', className: 'dp-panel-title' }, t('title')),
+          h('div', { key: 's', className: 'dp-panel-sub' }, t('panelSubtitle')),
+        ]),
+        h('div', { key: 'm', className: 'dp-panel-metrics' }, [
+          h('div', { key: 'a', className: 'dp-metric' }, [
+            h('div', { key: 'l', className: 'dp-label' }, t('panelRemaining')),
+            h('div', { key: 'v', className: 'dp-metric' }, formatPoints(remaining)),
+          ]),
+          h('div', { key: 'b', className: 'dp-metric' }, [
+            h('div', { key: 'l', className: 'dp-label' }, t('panelGranted')),
+            h('div', { key: 'v', className: 'dp-metric' }, formatPoints(granted)),
+          ]),
+          h('div', { key: 'c', className: 'dp-metric' }, [
+            h('div', { key: 'l', className: 'dp-label' }, t('panelModels')),
+            h('div', { key: 'v', className: 'dp-metric' }, String(models.filter(model => model.enabled !== false).length)),
+          ]),
+        ]),
+        notice === undefined ? null : h('div', {
+          key: 'n',
+          className: notice.kind === 'err' ? 'dp-notice err' : 'dp-notice ok',
+        }, notice.text),
+        accounts.length === 0
+          ? h('div', { key: 'e', className: 'dp-empty' }, t('empty'))
+          : h('div', { key: 'a', className: 'dp-panel-accounts' }, accounts.map(account => h(PanelAccount, {
+            key: account.id,
+            account,
+            t,
+          }))),
+        h('div', { key: 'b', className: 'dp-panel-actions' }, [
+          h('button', {
+            key: 'c',
+            className: 'dp-btn primary',
+            disabled: busy !== '' || accounts.length === 0,
+            onClick: () => { void action('checkin', async () => call('checkin/all', {})) },
+          }, busy === 'checkin' ? t('checking') : t('panelCheckinAll')),
+          h('button', {
+            key: 'r',
+            className: 'dp-btn',
+            disabled: busy !== '',
+            onClick: () => { void action('refresh', async () => { await call('balance/refresh', {}); await load() }) },
+          }, busy === 'refresh' ? t('refreshing') : t('refresh')),
+        ]),
+        h('div', { key: 'mo', className: 'dp-panel-models' }, [
+          h('div', { key: 'h', className: 'dp-panel-sub' }, t('models')),
+          models.length === 0
+            ? h('div', { key: 'e', className: 'dp-empty' }, t('panelNoModels'))
+            : models.map(model => {
+              const levels = Array.isArray(model.levels) ? model.levels : []
+              const effort = levels.length > 0
+                ? h('span', { key: 'e', className: 'dp-panel-effort' }, `${t('panelEffort')}: ${model.defaultEffort || levels[0]}`)
+                : null
+              return h('div', { key: model.id, className: 'dp-panel-model' }, [
+                h('label', { key: 'l', className: 'dp-panel-model-name' }, [
+                  h('input', {
+                    key: 'i',
+                    type: 'checkbox',
+                    checked: model.enabled !== false,
+                    disabled: busy !== '',
+                    onChange: event => {
+                      void action('model', async () => {
+                        await call('models', { id: model.id, enabled: event.target.checked })
+                      })
+                    },
+                  }),
+                  h('span', { key: 't' }, model.label || model.id),
+                ]),
+                model.vision === true ? h('span', { key: 'v', className: 'dp-panel-tag' }, t('vision')) : null,
+                effort,
+              ])
+            }),
+      ]),
+      ])
+    }
+
+
     function apply(ctx) {
       const label = () => translate(langOf(ctx), 'nav')
       ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -1331,6 +1557,19 @@ window.__ModuleLoader__.load({
         label,
         locale: NS,
       }, props => h(SettingsPage, { ...props, ctx })))
+      // The sidebar panel: an icon in the left rail, and the page it opens.
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: PANEL_ID,
+        order: 30,
+        label,
+        locale: NS,
+      }, PanelIcon))
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: PANEL_ID,
+        locale: NS,
+      }, props => h(PanelPage, { ...props, ctx })))
     }
 
     exports.apply = apply

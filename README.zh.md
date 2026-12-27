@@ -4,19 +4,18 @@
 
 DeepSeek Harness（DSH）原生插件：把**百度搭子 DuMate 账号**（免费 / Pro / Max 均可）接成 provider，模型进选择器，账号 / 余额 / 签到 / 模型开关进设置页。
 
-- 22 个模型（DeepSeek V4 Pro、V4.1 Flash、Kimi K3 / K3.1、GLM-5.3、Qwen 3.8 Max、豆包 Seed 2.0、文心 4.5 VL、搭子自动档 L0–L2 …）
+- 实时模型目录：从网关 `/gateway/apis/v1/models` 拉取并后台刷新，上下文 / 模态 / 思考模式按上游声明投影——上游新增模型无需等插件发版。内置的 22 个模型只在网关不可达时兜底
 - Cookie 直连 `dumate-svc.baidu.com`，无本地网关、无额外端口
 - 流式 / 工具调用 / 思考块；中文按 `StringDecoder` 解码，不跨包坏字
 - 多账号池、冷却与故障转移；401 先刷 token 再判 Cookie 失效
-- 每日北京时间自动签到（默认 09:17）、余额按包统计与阈值提醒、按模型开关
-- 兼容 DSH **0.1.7 线**（0.1.7-rc.2 实测）、**0.2.0–0.2.2（含 rc.3）**；宿主侧不 import 任何 `@deepseek-ai/*`，无 peer 版本矩阵
+- 每日北京时间自动签到（默认 09:17，走 BCE 控制台领取当日全额）、余额按包统计与阈值提醒、按模型开关，以及侧边栏的日常面板
+- 兼容 DSH **0.1.7 线**（0.1.7-rc.2 实测）、**0.2.0–0.2.2（含 rc.3）**、**0.3.0-rc.4**；宿主侧不 import 任何 `@deepseek-ai/*`，无 peer 版本矩阵
 
 ## 安装
 
-三种方式，任选其一。装完重启 DSH（新 provider 要在启动时注册进模型目录）。
+任选其一。装完重启 DSH（新 provider 要在启动时注册进模型目录）。
 
 **插件市场（推荐）**：DSH 侧边栏 → 插件市场 → 搜索「搭子」或「DuMate」→ 安装。
-若市场里暂时搜不到，用下面两种直连方式。
 
 **GitHub 直装**：
 
@@ -24,10 +23,10 @@ DeepSeek Harness（DSH）原生插件：把**百度搭子 DuMate 账号**（免�
 dsh plugin --profile web add github:JieZhiF/dsh-dumate-provider
 ```
 
-**Release 直装**（不需要 npm 账号，推荐离线/受限网络）：
+**Release 直装**（锁定 v2.0.1，不需要 npm 账号，适合离线/受限网络）：
 
 ```bash
-dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v1.7.0/dsh-dumate-provider-1.7.0.tgz
+dsh plugin --profile web add https://github.com/JieZhiF/dsh-dumate-provider/releases/download/v2.0.1/dsh-dumate-provider-2.0.1.tgz
 ```
 
 **npm 直装**：
@@ -39,7 +38,7 @@ dsh plugin --profile web add dsh-dumate-provider
 **本地目录**（开发用）：
 
 ```bash
-dsh plugin --profile web add /home/viola/dumate-provider
+dsh plugin --profile web add /path/to/dsh-dumate-provider
 ```
 
 或在 DSH 的 插件 → 添加插件 里填包目录。
@@ -50,7 +49,7 @@ dsh plugin --profile web add /home/viola/dumate-provider
 
 - 输入框上方的状态条：余额 + 今日是否已签到，点一下进面板
 - 面板「百度搭子」：每个账号一条（状态 / 余额 / 签到），按钮有签到、启用停用、删除（二次确认）、刷新余额、全部签到
-- 面板「模型开关」：22 个模型逐个开关，外加全部开 / 全部关
+- 面板「模型开关」：实时目录里每个模型逐个开关，外加全部开 / 全部关
 - 输入框上方的胶囊：**贴搭子Cookie**（读剪贴板 → 校验 → 存下）、**搭子签到**
 
 手机上没有可用的 Chrome/Edge，所以「用浏览器登录」（CDP 读 httpOnly Cookie）只在桌面版可用。手机端的流程是：面板里点「打开登录页」（同一个 Baidu Cloud SSO 地址，登录后落在搭子的云产品页）→ 登录 → 复制 Cookie 请求头 → 回来粘贴，
@@ -70,7 +69,7 @@ dsh plugin --profile web add /home/viola/dumate-provider
 
 ## 配置
 
-设置页里可改：自动签到开关与时间（北京时间）、余额提醒开关与阈值、22 个模型各自开关、账号备注名 / 启用 / 删除 / 重新登录。
+设置页里可改：自动签到开关与时间（北京时间）、余额提醒开关与阈值、实时目录里每个模型各自的开关、账号备注名 / 启用 / 删除 / 重新登录。
 
 插件自己的状态存在 `$DSH_HOME/dumate-provider/state.json`（默认 `~/.dsh/dumate-provider/state.json`，权限 0600，含 Cookie）。不在 profile 的 `cordis.patch.yml` 里、也不在插件行的 `config` 里——模型开关改一次不该重启插件。
 
@@ -87,7 +86,7 @@ dsh plugin --profile web add /home/viola/dumate-provider
 ## 兼容与限制
 
 - 个人账号均可用（免费 / Pro / Max）：搭子不给个人账号发 API Key，网页 Cookie 是唯一凭证；企业版 API Key 走内置的 `dumate-api` 通道。
-- 积分按消息扣，签到只是补，不是无限额度。插件领取的是**网页端签到（每天 +200）**；PC 端另有 +300，需要在搭子桌面端自己领。
+- 积分按消息扣，签到只是补，不是无限额度。插件在 **BCE 控制台**（`console.bce.baidu.com`）上领取签到，拿到当日全额（写这条时是每天 500，界面上的数字以上游文案为准）。
 - 余额只统计 `product === "dumate"` 且有效的包，与官网 `totalPoints` 可能有口径差。
 - 视觉模型支持图片输入（OpenAI 兼容 `image_url`，单图上限 1 MiB、单请求 8 张、总预算 4 MiB，超限或附件不可读时自动降级为文本占位）；纯文本模型收到明确的文本占位。
 

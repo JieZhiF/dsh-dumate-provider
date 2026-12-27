@@ -86,3 +86,23 @@ test('checkinNotice aggregates the all-accounts reply', () => {
   const allBad = checkinNotice({ ok: true, results: [{ ok: false }, { ok: false }] }, t)
   assert.equal(allBad.kind, 'err')
 })
+
+test('apply registers the settings page, the sidebar icon and the panel page', () => {
+  const registered = []
+  const ctx = {
+    locale: { getLocale: () => ({ active: 'zh-CN' }) },
+    slots: {
+      inject: (_name, fn) => fn(),
+      register: (spec, component) => {
+        registered.push({ spec, component })
+        return () => {}
+      },
+    },
+  }
+  mod.apply(ctx)
+  assert.deepEqual(registered.map(entry => entry.spec.name), ['settings.section', 'sidebar.panellist', 'main'])
+  assert.equal(registered[1].spec.id, 'dumate-panel')
+  assert.equal(registered[2].spec.key, 'dumate-panel')
+  assert.equal(typeof registered[1].component, 'function')
+  assert.equal(typeof registered[2].component, 'function')
+})

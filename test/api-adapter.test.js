@@ -133,14 +133,20 @@ test('ApiAdapter reports a readable failure for an unknown model', async () => {
   }, /没有 API 账号提供模型/)
 })
 
-test('the cookie adapter advertises the effort ladder only for supported models', async () => {
+test('the cookie adapter advertises each model reasoning ladder from the live catalog', async () => {
   const { DumateAdapter } = await import('../src/adapter.js')
+  const { CatalogService } = await import('../src/catalog-service.js')
+  const catalog = new CatalogService({ fetchCatalog: async () => ({ ok: true, models: [
+    { id: 'deepseek-v41-flash', name: 'deepseek-v41-flash', vision: true, context: 128_000, maxOutput: 32_768, thinking: 'switchable', levels: ['low', 'medium', 'high'], defaultEffort: 'high' },
+    { id: 'kimi-k3', name: 'kimi-k3', vision: true, context: 128_000, maxOutput: 32_768, thinking: 'always', levels: ['high'], defaultEffort: 'high' },
+  ] }) })
+  await catalog.list('tok')
   const store = { enabledModels: () => ['deepseek-v41-flash', 'kimi-k3'], accounts: () => [] }
-  const adapter = new DumateAdapter({ store, tokens: {}, pool: {} })
+  const adapter = new DumateAdapter({ store, tokens: {}, pool: { pick: () => undefined }, catalog })
   const flash = await adapter.resolveModel('dumate', 'deepseek-v41-flash')
   assert.ok(Array.isArray(flash.reasoning?.efforts), 'flash exposes a reasoning menu')
-  assert.deepEqual(flash.reasoning.efforts.map(e => e.id), ['off', 'low', 'high', 'max'])
-  assert.equal(flash.reasoning.defaultEffort, undefined, 'no forced default; upstream default stays')
+  assert.deepEqual(flash.reasoning.efforts.map(e => e.id), ['off', 'low', 'medium', 'high'])
+  assert.equal(flash.reasoning.defaultEffort, 'high', 'the upstream default is carried through')
   const kimi = await adapter.resolveModel('dumate', 'kimi-k3')
-  assert.equal(kimi.reasoning, undefined, 'a different backend advertises no menu')
+  assert.equal(kimi.reasoning, undefined, 'an always-thinking model advertises no menu')
 })

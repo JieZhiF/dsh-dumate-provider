@@ -265,33 +265,46 @@ test('a claim that registers but names no amount reports points pending', async 
 })
 
 // ── reasoning effort ────────────────────────────────────────────────────────
-test('only the five low-latency-backend models advertise a reasoning ladder', async () => {
-  const { supportsReasoning, REASONING_EFFORTS } = await import('../src/constants.js')
-  for (const id of ['deepseek-v41-flash', 'model-text', 'dm-auto-model/text.L0', 'dm-auto-model/mm.L0', 'dm-auto-model/mm.L2']) {
-    assert.equal(supportsReasoning(id), true, id)
+test('the reasoning ladder follows the gateway catalog, not a frozen whitelist', async () => {
+  const { REASONING_EFFORTS, supportsReasoning } = await import('../src/catalog.js')
+  const { CatalogService } = await import('../src/catalog-service.js')
+  const service = new CatalogService()
+  const switchable = { id: 'm1', thinking: 'switchable', levels: ['low', 'high'], defaultEffort: 'high' }
+  assert.equal(supportsReasoning(switchable), true)
+  assert.deepEqual(service.effortsOf(switchable).map(e => e.id), ['off', 'low', 'high'])
+  assert.equal(service.defaultEffortOf(switchable), 'high')
+  // `always` / `never` models get no picker menu, even when levels are named.
+  for (const thinking of ['always', 'never']) {
+    const entry = { id: 'm2', thinking, levels: ['high'] }
+    assert.equal(supportsReasoning(entry), false, thinking)
+    assert.deepEqual(service.effortsOf(entry), [], thinking)
   }
-  // The other auto tiers and every third-party model run a different backend.
-  for (const id of ['dm-auto-model/mm.L1', 'dm-auto-model/text.L1', 'dm-auto-model/text.L2', 'kimi-k3', 'glm-53', 'qwen3.8-max']) {
-    assert.equal(supportsReasoning(id), false, id)
-  }
-  assert.deepEqual(REASONING_EFFORTS.map(e => e.id), ['off', 'low', 'high', 'max'])
+  // No levels named → standard three; a default outside the ladder falls back to its first entry.
+  const bare = { id: 'm3', thinking: 'switchable', levels: [], defaultEffort: 'max' }
+  assert.deepEqual(service.effortsOf(bare).map(e => e.id), ['off', 'low', 'medium', 'high'])
+  assert.equal(service.defaultEffortOf(bare), 'low')
+  assert.deepEqual(REASONING_EFFORTS.map(e => e.id), ['off', 'low', 'medium', 'high'])
 })
 
-test('effort maps to the gateway vocabulary, off as an explicit disable', async () => {
+test('effort maps to the gateway vocabulary verbatim, off as an explicit disable', async () => {
   const { buildBody } = await import('../src/wire.js')
-  const entry = { id: 'deepseek-v41-flash', vision: true }
+  const entry = { id: 'deepseek-v41-flash', vision: true, thinking: 'switchable', levels: ['low', 'medium', 'high'] }
   const none = buildBody({ model: entry.id, messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'off' }, entry)
   assert.equal(none.reasoning_effort, undefined, 'off must not send an effort string')
   assert.deepEqual(none.thinking, { type: 'disabled' })
-  assert.equal(none.enable_thinking, false, 'omitting the switch still thinks upstream')
+  assert.equal(none.enable_thinking, undefined, 'only the documented switch is sent')
 
-  const max = buildBody({ model: entry.id, messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'max' }, entry)
-  assert.equal(max.reasoning_effort, 'max')
-  assert.deepEqual(max.thinking, { type: 'enabled' })
-  assert.equal(max.enable_thinking, true)
+  const high = buildBody({ model: entry.id, messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'high' }, entry)
+  assert.equal(high.reasoning_effort, 'high')
+  assert.deepEqual(high.thinking, { type: 'enabled' })
+  assert.equal(high.enable_thinking, undefined)
 
   const low = buildBody({ model: entry.id, messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'low' }, entry)
-  assert.equal(low.reasoning_effort, 'high', 'the Baidu channel runs low at high strength')
+  assert.equal(low.reasoning_effort, 'low', 'the chosen effort is sent verbatim, never rewritten')
+
+  const max = buildBody({ model: entry.id, messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'max' }, entry)
+  assert.equal(max.reasoning_effort, undefined, 'an effort the model does not list is not sent')
+  assert.equal(max.thinking, undefined)
 })
 
 test('an unsupported model never receives effort fields', async () => {
@@ -552,65 +565,6 @@ test('toWireMessages keeps pure text messages as strings', () => {
   assert.deepEqual(wire, [{ role: 'user', content: '第一段第二段' }])
 })
 
-test('toWireMessages re-sends a tool result image to a vision model as a user message', () => {
-  const ref = { attachmentId: 'sha256:tool', mediaType: 'image/png', bytes: 4, width: 10, height: 10, name: 't.png' }
-  const version = { data: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]), mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
-  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
-  const messages = [
-    { role: 'user', content: [{ type: 'text', text: '看这张图' }] },
-    { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' }] },
-    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '<path>/t.png</path>' }, { type: 'image', attachment: ref }] },
-  ]
-
-  const wire = toWireMessages(messages, { vision: true, images })
-
-  assert.equal(wire.length, 4)
-  assert.deepEqual(wire[2], { role: 'tool', tool_call_id: 'c1', content: '<path>/t.png</path>' })
-  assert.equal(wire[3].role, 'user')
-  assert.equal(wire[3].content[0].type, 'text')
-  assert.match(wire[3].content[0].text, /"t\.png" \(sha256:tool\)/)
-  assert.deepEqual(wire[3].content[1], {
-    type: 'image_url',
-    image_url: { url: `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}` },
-  })
-})
-
-test('toWireMessages appends tool images only after the contiguous tool results', () => {
-  const ref = { attachmentId: 'sha256:tool2', mediaType: 'image/png', bytes: 4, width: 10, height: 10, name: 't2.png' }
-  const version = { data: Uint8Array.from([1, 2, 3, 4]), mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
-  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
-  const messages = [
-    {
-      role: 'assistant',
-      content: [
-        { type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' },
-        { type: 'tool-call', id: 'c2', name: 'read_text', arguments: '{}' },
-      ],
-    },
-    { role: 'tool', toolCallId: 'c1', content: [{ type: 'image', attachment: ref }] },
-    { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: 'done' }] },
-  ]
-
-  const wire = toWireMessages(messages, { vision: true, images })
-
-  assert.deepEqual(wire.slice(1, 3), [
-    { role: 'tool', tool_call_id: 'c1', content: '' },
-    { role: 'tool', tool_call_id: 'c2', content: 'done' },
-  ])
-  assert.equal(wire.length, 4)
-  assert.equal(wire[3].role, 'user')
-  assert.equal(wire[3].content.some(part => part.type === 'image_url'), true)
-})
-
-test('toWireMessages does not re-send tool images to a text-only model', () => {
-  const ref = { attachmentId: 'sha256:tool3', mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
-  const images = { versions: new Map(), skipped: new Set([ref.attachmentId]) }
-  const wire = toWireMessages([
-    { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'result' }, { type: 'image', attachment: ref }] },
-  ], { vision: false, images })
-  assert.deepEqual(wire, [{ role: 'tool', tool_call_id: 'c1', content: 'result' }])
-})
-
 test('prepareRequestImages deduplicates by attachmentId and enforces count and byte budgets', async () => {
   const ref1 = { attachmentId: 'sha256:1111', mediaType: 'image/png', bytes: 400, width: 100, height: 80 }
   const ref2 = { attachmentId: 'sha256:2222', mediaType: 'image/jpeg', bytes: 500, width: 200, height: 150 }
@@ -689,6 +643,58 @@ test('imageRequestTarget clamps maxBytes to REQUEST_IMAGE_MAX_BYTES', async () =
     height: 1000,
     maxBytes: REQUEST_IMAGE_MAX_BYTES,
   })
+})
+
+test('toWireMessages re-sends an image from a tool result as a following user message', () => {
+  const ref = { attachmentId: 'sha256:toolimg', mediaType: 'image/png', bytes: 4, width: 8, height: 8, name: 'chart.png' }
+  const version = { data: Uint8Array.from([1, 2, 3, 4]), mediaType: 'image/png', bytes: 4, width: 8, height: 8 }
+  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: '画图' }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'call_9', name: 'render', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'call_9', content: [{ type: 'text', text: 'ok' }, { type: 'image', attachment: ref }] },
+  ]
+  const wire = toWireMessages(messages, { vision: true, images })
+  assert.equal(wire.length, 4)
+  assert.equal(wire[2].role, 'tool')
+  assert.equal(wire[2].tool_call_id, 'call_9')
+  assert.equal(wire[2].content, 'ok')
+  assert.equal(wire[3].role, 'user')
+  assert.equal(wire[3].content.length, 2)
+  assert.equal(wire[3].content[0].type, 'text')
+  assert.match(wire[3].content[0].text, /chart\.png/)
+  assert.equal(wire[3].content[1].type, 'image_url')
+  assert.match(wire[3].content[1].image_url.url, /^data:image\/png;base64,/)
+
+  // Without vision the tool result keeps its text and no user message is appended.
+  assert.equal(toWireMessages(messages, { vision: false, images }).length, 3)
+})
+
+test('toWireMessages appends tool images only after the contiguous tool results', () => {
+  const ref = { attachmentId: 'sha256:tool2', mediaType: 'image/png', bytes: 4, width: 10, height: 10, name: 't2.png' }
+  const version = { data: Uint8Array.from([1, 2, 3, 4]), mediaType: 'image/png', bytes: 4, width: 10, height: 10 }
+  const images = { versions: new Map([[ref.attachmentId, version]]), skipped: new Set() }
+  const messages = [
+    {
+      role: 'assistant',
+      content: [
+        { type: 'tool-call', id: 'c1', name: 'read_image', arguments: '{}' },
+        { type: 'tool-call', id: 'c2', name: 'read_text', arguments: '{}' },
+      ],
+    },
+    { role: 'tool', toolCallId: 'c1', content: [{ type: 'image', attachment: ref }] },
+    { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: 'done' }] },
+  ]
+
+  const wire = toWireMessages(messages, { vision: true, images })
+
+  assert.deepEqual(wire.slice(1, 3), [
+    { role: 'tool', tool_call_id: 'c1', content: '' },
+    { role: 'tool', tool_call_id: 'c2', content: 'done' },
+  ])
+  assert.equal(wire.length, 4)
+  assert.equal(wire[3].role, 'user')
+  assert.equal(wire[3].content.some(part => part.type === 'image_url'), true)
 })
 
 test('classifyStatus separates model_access_denied from an expired cookie', async () => {

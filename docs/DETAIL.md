@@ -4,14 +4,15 @@ A native DSH provider for Baidu DuMate personal accounts (free, Pro or Max). Mod
 
 ## What it does
 
-- **Models in the picker**: registers the `dumate` provider with 22 models (DeepSeek V4 Pro / V4.1 Flash, Kimi K3 / K3.1, GLM-5.3, Qwen 3.8 Max, Doubao Seed 2.0, ERNIE 4.5 VL, the `dm-auto-model` L0–L2 auto tiers) under one **Baidu DuMate** group.
+- **Models in the picker**: registers the `dumate` provider. The catalog is fetched live from the gateway (`/gateway/apis/v1/models`, cached for about 10 minutes and refreshed in the background); limits, modalities, thinking mode and default effort come from the upstream rows, so new models appear without a plugin release. The frozen 22-model list is only the offline fallback, and internal routing / tool ids are filtered out.
 - **Cookie to gateway, directly**: web cookie → short-lived token → the OpenAI-compatible `dumate-svc.baidu.com` endpoint. No local gateway process, no extra port, no second copy of the credential.
 - **Streaming, tool calls, reasoning**: SSE is decoded with `StringDecoder` (multi-byte characters never corrupt across chunks), `tool_calls` deltas are assembled into `tool-calls` blocks, and `reasoning_content` goes to reasoning blocks instead of the visible text.
 - **Browser sign-in**: "Add account" → "Sign in with a browser" opens a separate Chrome/Edge window (your own browser stays untouched); after signing in, the plugin reads the httpOnly cookie jar over the DevTools protocol and stores the account. Manual paste remains available.
 - **Multiple accounts**: priority order, per-account cooldown, automatic failover; a 401 refreshes the token once before the cookie is declared dead.
-- **Daily check-in**: a manual button plus an automatic run at 09:17 Beijing time (configurable). The endpoint is idempotent, so a repeated run never double-credits. **The plugin claims the web check-in only (+200/day)**; the other 300 is a desktop-client grant that must be claimed in the DuMate desktop app.
-- **Balance**: per-package breakdown (membership, check-in grants, event points), a configurable alert threshold (default 1000 points ≈ 5 days of web check-in), a banner on the page and a warning in the log when the balance dips.
-- **Model switches**: a disabled model disappears from the picker immediately; a session locked to it reports a readable error.
+- **Daily check-in**: a manual button plus an automatic run at 09:17 Beijing time (configurable). The endpoint is idempotent, so a repeated run never double-credits. The claim goes to the BCE console host (`console.bce.baidu.com`) and collects the whole daily grant across both ends (500 at the time of writing: 200 web + 300 PC); the total and remaining amounts shown in the UI are read from the upstream prose, never hard-coded.
+- **Balance**: per-package breakdown (membership, check-in grants, event points), a configurable alert threshold (default 1000 points ≈ 2 days of check-ins), a banner on the page and a warning in the log when the balance dips.
+- **Model switches**: a disabled model disappears from the picker immediately; a session locked to it reports a readable error. Switches are persisted by model id, so a model that only exists in the live catalog keeps its state.
+- **Sidebar panel**: an icon in the left rail opens the daily view — points left / granted / models on, each account's balance and today's check-in, check-in-all and refresh buttons, and the per-model switches with their effort level. It reads the same same-origin API as the settings page.
 
 ## Usage
 
@@ -51,10 +52,10 @@ In DSH the official API fits the generic OpenAI-compatible provider (`llm-pi-ai`
 - The personal tier has **no API key and no OAuth**; only a web cookie works. That is why "browser sign-in" drives a controlled browser: httpOnly cookies are readable only through the DevTools protocol.
 - Points are spent per message (rates differ by model) and the daily check-in only tops them up — this is **not an unlimited quota**.
 - The raw `quota_overview.totalPoints` folds in other Baidu products (e.g. `comate`) and unactivated future packages. This plugin counts only `product === "dumate"` packages that are still active, so its number can be lower than the website's. That is an accounting difference, not a missing package.
-- Images: vision models read normalized bytes through `ctx.attachments.readImageRequest` and forward them as OpenAI-compatible `image_url` base64 data URLs (up to 1 MiB per image, 8 images and 4 MiB total per request; oversized or missing attachments degrade to a text placeholder without failing the turn or triggering account failover); text-only models receive a text placeholder.
+- Images: vision models read normalized bytes through `ctx.attachments.readImageRequest` and forward them as OpenAI-compatible `image_url` base64 data URLs (up to 1 MiB per image, 8 images and 4 MiB total per request; oversized or missing attachments degrade to a text placeholder without failing the turn or triggering account failover); an image carried by a tool result is re-sent right after it as a `user` message (Chat Completions only lets user messages carry `image_url`); text-only models receive a text placeholder.
 - `dm-auto-model/*` tier codes live in the model name (`text.L1`); the slash is not a channel separator and the full name is passed through.
 
 ## Compatibility
 
-- DSH `0.1.7` line (verified on `0.1.7-rc.2`), `0.2.0`–`0.2.2` (including `0.2.2-rc.3`); stable `0.1.8`/`0.1.9` fall in range when published.
+- DSH `0.1.7` line (verified on `0.1.7-rc.2`), `0.2.0`–`0.2.2` (including `0.2.2-rc.3`) and `0.3.0-rc.4` (verified); stable `0.1.8`/`0.1.9` fall in range when published.
 - The Host half imports no `@deepseek-ai/*` package: the adapter implements the contract structurally, so there is no peer-version matrix to satisfy.
